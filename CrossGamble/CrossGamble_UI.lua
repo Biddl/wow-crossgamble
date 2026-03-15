@@ -457,7 +457,7 @@ function CrossGamble.UI_ShowDoubleOrNothingPopup()
     if not doublePopup then
         doublePopup = CreateFrame("Frame", "CrossGambleDoublePopup", UIParent,
                                   "BasicFrameTemplateWithInset")
-        doublePopup:SetSize(260, 140)
+        doublePopup:SetSize(340, 270)
         doublePopup:SetPoint("CENTER", 0, 120)
         doublePopup:SetMovable(true)
         doublePopup:EnableMouse(true)
@@ -474,7 +474,7 @@ function CrossGamble.UI_ShowDoubleOrNothingPopup()
         doublePopup.body:SetPoint("TOP", doublePopup, "TOP", 0, -36)
         doublePopup.body:SetWidth(230)
         doublePopup.body:SetJustifyH("CENTER")
-        doublePopup.body:SetText("Roll 1-2 to double or erase your debt.")
+        doublePopup.body:SetText("Roll 1: double your debt\nRoll 2: erase your debt")
 
         doublePopup.status = doublePopup:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
         doublePopup.status:SetPoint("TOP", doublePopup, "TOP", 0, -58)
@@ -484,12 +484,30 @@ function CrossGamble.UI_ShowDoubleOrNothingPopup()
         doublePopup.rollBtn = MakeButton(doublePopup, 140, 28, "Roll 1-2", function()
             RandomRoll(1, 2)
         end)
-        doublePopup.rollBtn:SetPoint("BOTTOM", doublePopup, "BOTTOM", 0, 16)
+        doublePopup.rollBtn:SetPoint("BOTTOM", doublePopup, "BOTTOM", 0, 34)
+
+        doublePopup.animTex = doublePopup:CreateTexture(nil, "ARTWORK")
+        doublePopup.animTex:SetPoint("TOP", doublePopup, "TOP", 0, -86)
+        doublePopup.animTex:SetSize(160, 160)
+        doublePopup.animTex:SetTexture("Interface\\AddOns\\CrossGamble\\doubleornothing_atlas.tga")
+        doublePopup.animTex:Hide()
+
+        doublePopup.animFrame = 0
+        doublePopup.animElapsed = 0
+        doublePopup.animFps = 20
+        doublePopup.animFrames = 155
+        doublePopup.animCols = 12
+        doublePopup.animRows = 13
+        doublePopup.animFrameW = 323
+        doublePopup.animFrameH = 315
+        doublePopup.animAtlasW = 4096
+        doublePopup.animAtlasH = 4096
+        doublePopup.animPlaying = false
 
         doublePopup.barBg = doublePopup:CreateTexture(nil, "BACKGROUND")
         doublePopup.barBg:SetColorTexture(0, 0, 0, 0.4)
-        doublePopup.barBg:SetPoint("BOTTOMLEFT", doublePopup, "BOTTOMLEFT", 12, 6)
-        doublePopup.barBg:SetPoint("BOTTOMRIGHT", doublePopup, "BOTTOMRIGHT", -12, 6)
+        doublePopup.barBg:SetPoint("BOTTOMLEFT", doublePopup, "BOTTOMLEFT", 14, 12)
+        doublePopup.barBg:SetPoint("BOTTOMRIGHT", doublePopup, "BOTTOMRIGHT", -14, 12)
         doublePopup.barBg:SetHeight(6)
 
         doublePopup.barFill = doublePopup:CreateTexture(nil, "ARTWORK")
@@ -502,6 +520,21 @@ function CrossGamble.UI_ShowDoubleOrNothingPopup()
         doublePopup.startTime = 0
         doublePopup.duration = 5
         doublePopup:SetScript("OnUpdate", function(self, elapsed)
+            if self.animPlaying then
+                self.animElapsed = self.animElapsed + elapsed
+                local frameAdvance = math.floor(self.animElapsed * self.animFps)
+                if frameAdvance > 0 then
+                    self.animElapsed = self.animElapsed - (frameAdvance / self.animFps)
+                    self.animFrame = (self.animFrame + frameAdvance) % self.animFrames
+                    local col = self.animFrame % self.animCols
+                    local row = math.floor(self.animFrame / self.animCols)
+                    local u1 = (col * self.animFrameW) / self.animAtlasW
+                    local v1 = (row * self.animFrameH) / self.animAtlasH
+                    local u2 = (col * self.animFrameW + self.animFrameW) / self.animAtlasW
+                    local v2 = (row * self.animFrameH + self.animFrameH) / self.animAtlasH
+                    self.animTex:SetTexCoord(u1, u2, v1, v2)
+                end
+            end
             if not self.timerActive then return end
             self.startTime = self.startTime + elapsed
             local p = math.min(self.startTime / self.duration, 1)
@@ -520,15 +553,23 @@ function CrossGamble.UI_ShowDoubleOrNothingPopup()
 
     if s.event.pending then
         doublePopup.status:SetText(ColorText(CrossGamble.COLOR.GREY, "Waiting for roll..."))
+        doublePopup.animTex:Hide()
+        doublePopup.animPlaying = false
         doublePopup.barFill:SetWidth(0)
         doublePopup.timerActive = false
     else
         if s.event.result == "DOUBLE" then
-            doublePopup.status:SetText(ColorText(CrossGamble.COLOR.RED, "Result: Pays DOUBLE"))
+            doublePopup.status:SetText(ColorText(CrossGamble.COLOR.RED, "Debt doubled"))
+            doublePopup.animTex:Show()
+            doublePopup.animPlaying = true
         elseif s.event.result == "ERASE" then
-            doublePopup.status:SetText(ColorText(CrossGamble.COLOR.GREEN, "Result: Debt ERASED"))
+            doublePopup.status:SetText(ColorText(CrossGamble.COLOR.GREEN, "Debt erased"))
+            doublePopup.animTex:Hide()
+            doublePopup.animPlaying = false
         else
             doublePopup.status:SetText(ColorText(CrossGamble.COLOR.GREY, "Result: —"))
+            doublePopup.animTex:Hide()
+            doublePopup.animPlaying = false
         end
         if not doublePopup.timerActive then
             doublePopup.startTime = 0
@@ -541,6 +582,7 @@ end
 
 function CrossGamble.UI_HideDoubleOrNothingPopup()
     if doublePopup then
+        doublePopup.animPlaying = false
         doublePopup.timerActive = false
         doublePopup:Hide()
     end

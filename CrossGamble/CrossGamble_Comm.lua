@@ -59,7 +59,12 @@ function CrossGamble.SendEventTrigger(eventType, roundNum, loser, winner, debt)
 end
 
 function CrossGamble.SendEventResult(eventType, roundNum, result, rollValue)
-    local payload = eventType .. "|" .. roundNum .. "|" .. result .. "|" .. tostring(rollValue or "")
+    local payload
+    if rollValue and rollValue ~= "" then
+        payload = eventType .. "|" .. roundNum .. "|" .. result .. "|" .. tostring(rollValue)
+    else
+        payload = eventType .. "|" .. roundNum .. "|" .. result
+    end
     SendParty(CrossGamble.MSG.EVENT_RESULT, payload)
 end
 

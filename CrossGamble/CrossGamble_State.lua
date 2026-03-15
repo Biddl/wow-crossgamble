@@ -35,6 +35,9 @@ CrossGamble.session = {
 
     -- active event state (e.g., double or nothing)
     event           = nil,
+
+    -- pending sound for last round (resolved after event logic)
+    soundPending    = nil,
 }
 
 function CrossGamble.ResetSession()
@@ -51,6 +54,7 @@ function CrossGamble.ResetSession()
     s.payout        = { confirmations = {} }
     s.events        = { double = { enabled = false, chance = 10.00 } }
     s.event         = nil
+    s.soundPending  = nil
 end
 
 -- Add or reset a participant entry

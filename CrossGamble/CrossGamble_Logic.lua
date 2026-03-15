@@ -196,6 +196,7 @@ function CrossGamble.ApplyRoundResult(roundNum, loser, winner, debt, rollsStr)
     })
 
     if debt > 0 then CrossGamble.AddDebt(loser, winner, debt) end
+    s.soundPending = { round = roundNum, loser = loser, winner = winner, debt = debt }
 
     -- Enter between-rounds phase — rolls locked, vote buttons appear
     s.state = CrossGamble.STATE.BETWEEN_ROUNDS
@@ -213,14 +214,25 @@ end
 function CrossGamble.TryTriggerEvent(roundNum, loser, winner, debt)
     local s = CrossGamble.session
     local e = s.events and s.events.double
-    if not e or not e.enabled then return end
-    if debt <= 0 then return end
+    if not e or not e.enabled then
+        CrossGamble.SendEventResult("NONE", roundNum, "NONE", "")
+        return
+    end
+    if debt <= 0 then
+        CrossGamble.SendEventResult("NONE", roundNum, "NONE", "")
+        return
+    end
     local chance = tonumber(e.chance) or 0
-    if chance <= 0 then return end
+    if chance <= 0 then
+        CrossGamble.SendEventResult("NONE", roundNum, "NONE", "")
+        return
+    end
 
     local roll = math.random(1, 10000)
     if roll <= math.floor(chance * 100 + 0.5) then
         CrossGamble.SendEventTrigger("DOUBLE", roundNum, loser, winner, debt)
+    else
+        CrossGamble.SendEventResult("NONE", roundNum, "NONE", "")
     end
 end
 
@@ -371,13 +383,16 @@ end
 
 function CrossGamble.OnReceiveEventResult(sender, payload)
     local eventType, roundNum, result, rollVal =
-        payload:match("^([^|]+)|(%d+)|([^|]+)|(.+)$")
-    if not eventType then
-        eventType, roundNum, result = payload:match("^([^|]+)|(%d+)|([^|]+)$")
-    end
+        payload:match("^([^|]+)|(%d+)|([^|]+)|?(.*)$")
+    if eventType and rollVal == "" then rollVal = nil end
     if not eventType or not roundNum or not result then return end
 
     local s = CrossGamble.session
+    if eventType == "NONE" or result == "NONE" then
+        CrossGamble.PlayWinLossSounds(s.soundPending)
+        s.soundPending = nil
+        return
+    end
     if not s.event or not s.event.pending then return end
     if s.event.type ~= eventType or s.event.round ~= tonumber(roundNum) then return end
 
@@ -398,6 +413,7 @@ function CrossGamble.OnReceiveEventResult(sender, payload)
     elseif result == "ERASE" then
         if hr and hr.debt > 0 then
             CrossGamble.RemoveDebt(hr.loser, hr.winner, hr.debt)
+            hr.debt = 0
         end
         if hrIndex then
             table.remove(s.roundHistory, hrIndex)
@@ -407,10 +423,23 @@ function CrossGamble.OnReceiveEventResult(sender, payload)
     s.event.result = result
     s.event.pending = false
     s.event.waiting = true
+    if hr then
+        CrossGamble.PlayWinLossSounds({ loser = hr.loser, winner = hr.winner, debt = hr.debt })
+    end
+    s.soundPending = nil
     CrossGamble.UI_ShowDoubleOrNothingPopup()
     CrossGamble.UI_UpdateStandings()
     CrossGamble.UI_UpdatePreviousRounds()
     CrossGamble.UI_UpdateVoteStatus()
+end
+
+function CrossGamble.PlayWinLossSounds(info)
+    if not info or not info.debt or info.debt <= 0 then return end
+    if info.loser == CrossGamble.PlayerName() then
+        PlaySoundFile("Interface\\AddOns\\CrossGamble\\faah.mp3", "Master")
+    elseif info.winner == CrossGamble.PlayerName() then
+        PlaySoundFile("Interface\\AddOns\\CrossGamble\\chaching.mp3", "Master")
+    end
 end
 
 function CrossGamble.OnEventDisplayDone()
