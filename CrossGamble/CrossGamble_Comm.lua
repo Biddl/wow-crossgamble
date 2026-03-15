@@ -14,10 +14,11 @@ end
 -- ── Leader → All ──────────────────────────────
 
 function CrossGamble.SendInvite(gold)
-    -- payload: gold|leaderName|version|events
+    -- payload: gold|leaderName|version|events|mode
     local eventsStr = CrossGamble.BuildEventPayload(CrossGamble.session.events)
+    local modeStr = CrossGamble.session.gameMode or CrossGamble.GAMEMODE.ROLL_DIFF
     SendParty(CrossGamble.MSG.INVITE,
-        gold .. "|" .. CrossGamble.PlayerName() .. "|" .. CrossGamble.VERSION .. "|" .. eventsStr)
+        gold .. "|" .. CrossGamble.PlayerName() .. "|" .. CrossGamble.VERSION .. "|" .. eventsStr .. "|" .. modeStr)
 end
 
 function CrossGamble.SendStart()
@@ -91,8 +92,9 @@ function CrossGamble.SendVote(voteType)
     SendParty(CrossGamble.MSG.VOTE, CrossGamble.PlayerName() .. "|" .. voteType)
 end
 
-function CrossGamble.SendPayoutConfirm()
-    SendParty(CrossGamble.MSG.PAYOUT_CONFIRM, CrossGamble.PlayerName())
+function CrossGamble.SendPayoutConfirm(debtor, creditor, amount)
+    SendParty(CrossGamble.MSG.PAYOUT_CONFIRM,
+        debtor .. "|" .. creditor .. "|" .. tostring(amount))
 end
 
 -- ── Router ────────────────────────────────────
@@ -168,8 +170,9 @@ function CrossGamble.OnAddonMessage(prefix, message, channel, sender)
         end
 
     elseif msgType == CrossGamble.MSG.PAYOUT_CONFIRM then
-        if payload and payload ~= "" then
-            CrossGamble.OnReceivePayoutConfirm(payload)
+        local debtor, creditor, amount = payload:match("^([^|]+)|([^|]+)|(%d+)$")
+        if debtor and creditor and amount then
+            CrossGamble.OnReceivePayoutConfirm(debtor, creditor, tonumber(amount))
         end
     end
 end

@@ -244,9 +244,23 @@ function CrossGamble.UI_BuildPlayTab()
 
     MakeDivider(pw.setupPanel, -52)
 
-    -- Gold per round
+    -- Gamemode toggle + Max Roll
+    local mLbl = pw.setupPanel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    mLbl:SetPoint("TOPLEFT", 10, -62)
+    mLbl:SetText("Gamemode:")
+
+    pw.modeRollDiffBtn = MakeButton(pw.setupPanel, 120, 22, "Roll difference", function()
+        CrossGamble.UI_SetGamemode(CrossGamble.GAMEMODE.ROLL_DIFF, true)
+    end)
+    pw.modeRollDiffBtn:SetPoint("LEFT", mLbl, "RIGHT", 6, 0)
+
+    pw.modeDeathrollBtn = MakeButton(pw.setupPanel, 90, 22, "Deathroll", function()
+        CrossGamble.UI_SetGamemode(CrossGamble.GAMEMODE.DEATHROLL, true)
+    end)
+    pw.modeDeathrollBtn:SetPoint("LEFT", pw.modeRollDiffBtn, "RIGHT", 6, 0)
+
     local gLbl = pw.setupPanel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    gLbl:SetPoint("TOPLEFT", 10, -62)
+    gLbl:SetPoint("TOPLEFT", 320, -62)
     gLbl:SetText("Max Roll (gold):")
 
     pw.goldEB = MakeEditBox(pw.setupPanel, 80, 22, true)
@@ -254,27 +268,25 @@ function CrossGamble.UI_BuildPlayTab()
     pw.goldEB:SetText("100")
 
     -- Events section
-    MakeDivider(pw.setupPanel, -90)
-
-    local eHdr = pw.setupPanel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    eHdr:SetPoint("TOPLEFT", 10, -98)
-    eHdr:SetText(ColorText(CrossGamble.COLOR.BLUE, "Events"))
+    pw.eventsHeader = pw.setupPanel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    pw.eventsHeader:SetPoint("TOPLEFT", 10, -98)
+    pw.eventsHeader:SetText(ColorText(CrossGamble.COLOR.BLUE, "Events"))
 
     pw.eventDoubleCheck = CreateFrame("CheckButton", nil, pw.setupPanel, "ChatConfigCheckButtonTemplate")
     pw.eventDoubleCheck:SetPoint("TOPLEFT", 10, -120)
     pw.eventDoubleCheck:SetSize(20, 20)
     pw.eventDoubleCheck:SetChecked(false)
 
-    local eLbl = pw.setupPanel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    eLbl:SetPoint("LEFT", pw.eventDoubleCheck, "RIGHT", 6, 0)
-    eLbl:SetText("Double or Nothing")
+    pw.eventDoubleLabel = pw.setupPanel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    pw.eventDoubleLabel:SetPoint("LEFT", pw.eventDoubleCheck, "RIGHT", 6, 0)
+    pw.eventDoubleLabel:SetText("Double or Nothing")
 
-    local chanceLbl = pw.setupPanel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    chanceLbl:SetPoint("LEFT", eLbl, "RIGHT", 12, 0)
-    chanceLbl:SetText("Chance %:")
+    pw.eventChanceLbl = pw.setupPanel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    pw.eventChanceLbl:SetPoint("LEFT", pw.eventDoubleLabel, "RIGHT", 12, 0)
+    pw.eventChanceLbl:SetText("Chance %:")
 
     pw.eventDoubleChance = MakeEditBox(pw.setupPanel, 70, 22, false)
-    pw.eventDoubleChance:SetPoint("LEFT", chanceLbl, "RIGHT", 6, 0)
+    pw.eventDoubleChance:SetPoint("LEFT", pw.eventChanceLbl, "RIGHT", 6, 0)
     pw.eventDoubleChance:SetText("10.00")
 
     -- Start / Cancel
@@ -422,6 +434,18 @@ function CrossGamble.UI_UpdateSetupTab()
     pw.startBtn:SetShown(idle)
     pw.cancelBtn:SetShown(not idle and not inRound and not finished)
     pw.initiateBtn:SetShown(waiting and s.isLeader)
+    if pw.modeRollDiffBtn and pw.modeDeathrollBtn then
+        pw.modeRollDiffBtn:SetEnabled(idle)
+        pw.modeDeathrollBtn:SetEnabled(idle)
+        local mode = CrossGamble.pendingGameMode or s.gameMode
+        CrossGamble.UI_SetGamemode(mode, false)
+    end
+    local showEvents = (CrossGamble.pendingGameMode or s.gameMode) == CrossGamble.GAMEMODE.ROLL_DIFF
+    if pw.eventsHeader then pw.eventsHeader:SetShown(showEvents) end
+    if pw.eventDoubleCheck then pw.eventDoubleCheck:SetShown(showEvents) end
+    if pw.eventDoubleLabel then pw.eventDoubleLabel:SetShown(showEvents) end
+    if pw.eventChanceLbl then pw.eventChanceLbl:SetShown(showEvents) end
+    if pw.eventDoubleChance then pw.eventDoubleChance:SetShown(showEvents) end
 
     -- Participant list
     for _, r in ipairs(pw.partRows) do r:Hide() end
@@ -601,6 +625,26 @@ function CrossGamble.UI_GetEventConfig()
     }
 end
 
+function CrossGamble.UI_SetGamemode(mode, updateSession)
+    if updateSession then
+        CrossGamble.session.gameMode = mode
+    end
+    CrossGamble.pendingGameMode = mode
+    local isRollDiff = (mode == CrossGamble.GAMEMODE.ROLL_DIFF)
+    if pw.modeRollDiffBtn then
+        pw.modeRollDiffBtn:SetText(isRollDiff and "Roll difference *" or "Roll difference")
+    end
+    if pw.modeDeathrollBtn then
+        pw.modeDeathrollBtn:SetText(not isRollDiff and "Deathroll *" or "Deathroll")
+    end
+    local showEvents = isRollDiff
+    if pw.eventsHeader then pw.eventsHeader:SetShown(showEvents) end
+    if pw.eventDoubleCheck then pw.eventDoubleCheck:SetShown(showEvents) end
+    if pw.eventDoubleLabel then pw.eventDoubleLabel:SetShown(showEvents) end
+    if pw.eventChanceLbl then pw.eventChanceLbl:SetShown(showEvents) end
+    if pw.eventDoubleChance then pw.eventDoubleChance:SetShown(showEvents) end
+end
+
 function CrossGamble.UI_UpdateWaitingList()
     CrossGamble.UI_UpdateSetupTab()
 end
@@ -612,8 +656,13 @@ function CrossGamble.UI_ShowRoundScreen(roundNum)
     CrossGamble.UI_SelectTab(1)
     CrossGamble.UI_UpdateSetupTab()
 
-    pw.roundHdr:SetText(ColorText(CrossGamble.COLOR.GOLD, "Round " .. roundNum))
-    pw.potLbl:SetText("Max Roll: " .. ColorText(CrossGamble.COLOR.GOLD, s.goldPerRound .. "g"))
+    if s.gameMode == CrossGamble.GAMEMODE.DEATHROLL then
+        pw.roundHdr:SetText(ColorText(CrossGamble.COLOR.GOLD, "Deathroll"))
+        pw.potLbl:SetText("Base: " .. ColorText(CrossGamble.COLOR.GOLD, s.goldPerRound .. "g"))
+    else
+        pw.roundHdr:SetText(ColorText(CrossGamble.COLOR.GOLD, "Round " .. roundNum))
+        pw.potLbl:SetText("Max Roll: " .. ColorText(CrossGamble.COLOR.GOLD, s.goldPerRound .. "g"))
+    end
 
     local me = s.participants[CrossGamble.PlayerName()]
     local rolling = (s.state == CrossGamble.STATE.ACTIVE)
@@ -628,6 +677,7 @@ function CrossGamble.UI_ShowRoundScreen(roundNum)
     pw.voteStatusLbl:SetShown(between)
 
     CrossGamble.UI_UpdateRollStatus()
+    CrossGamble.UI_UpdateDeathrollUI()
     CrossGamble.UI_UpdateStandings()
     CrossGamble.UI_RefreshLastRoundResult()
 end
@@ -641,7 +691,11 @@ function CrossGamble.UI_ShowBetweenRounds()
     pw.rollBtn:Hide()
     pw.instrLbl:Hide()
 
-    pw.nextRoundBtn:Show()
+    if s.gameMode == CrossGamble.GAMEMODE.DEATHROLL then
+        pw.nextRoundBtn:Hide()
+    else
+        pw.nextRoundBtn:Show()
+    end
     pw.endSessionBtn:Show()
     pw.voteHdr:Hide()    -- shares BOTTOM anchor with instrLbl; tally label serves as the caption
     pw.voteStatusLbl:Show()
@@ -715,9 +769,11 @@ function CrossGamble.UI_UpdatePayoutStatus()
 
     local targets = CrossGamble.GetPayoutTargets()
     local totalCount, confirmedCount = 0, 0
-    for creditor, _ in pairs(targets) do
+    local list = CrossGamble.GetNetDebtList()
+    for _, entry in ipairs(list) do
         totalCount = totalCount + 1
-        if s.payout.confirmations[creditor] then
+        local key = entry.debtor .. "|" .. entry.creditor .. "|" .. entry.amount
+        if s.payout.confirmations[key] then
             confirmedCount = confirmedCount + 1
         end
     end
@@ -737,34 +793,122 @@ function CrossGamble.UI_UpdateRollStatus()
     local s = CrossGamble.session
     for _, r in ipairs(pw.rollRows) do r:Hide() end
     local y, i = 0, 0
-    for name, p in pairs(s.participants) do
-        if p.accepted then
-            i = i + 1
-            local row = pw.rollRows[i]
-            if not row then
-                row = pw.rollContent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-                row:SetWidth(UI.MAIN_W - 60)
-                pw.rollRows[i] = row
+    if s.gameMode == CrossGamble.GAMEMODE.DEATHROLL and s.deathroll then
+        if s.deathroll.phase == "ORDER" then
+            for name, p in pairs(s.participants) do
+                if p.accepted then
+                    i = i + 1
+                    local row = pw.rollRows[i]
+                    if not row then
+                        row = pw.rollContent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                        row:SetWidth(UI.MAIN_W - 60)
+                        pw.rollRows[i] = row
+                    end
+                    local rollStr = p.rolled
+                        and ColorText(CrossGamble.COLOR.GREEN, " order roll " .. p.rollValue)
+                        or  ColorText(CrossGamble.COLOR.ORANGE, " waiting...")
+                    row:SetPoint("TOPLEFT", pw.rollContent, "TOPLEFT", 4, -y)
+                    row:SetText(CrossGamble.ShortName(name) .. rollStr)
+                    row:Show()
+                    y = y + UI.ROW_H
+                end
             end
-            local rollStr = p.rolled
-                and ColorText(CrossGamble.COLOR.GREEN, " rolled " .. p.rollValue)
-                or  ColorText(CrossGamble.COLOR.ORANGE, " waiting...")
-            row:SetPoint("TOPLEFT", pw.rollContent, "TOPLEFT", 4, -y)
-            row:SetText(CrossGamble.ShortName(name) .. rollStr)
-            row:Show()
-            y = y + UI.ROW_H
+        else
+            -- Show actual deathroll sequence
+            for ri = #s.deathroll.rollLog, 1, -1 do
+                local entry = s.deathroll.rollLog[ri]
+                i = i + 1
+                local row = pw.rollRows[i]
+                if not row then
+                    row = pw.rollContent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                    row:SetWidth(UI.MAIN_W - 60)
+                    pw.rollRows[i] = row
+                end
+                row:SetPoint("TOPLEFT", pw.rollContent, "TOPLEFT", 4, -y)
+                local line = CrossGamble.ShortName(entry.name) .. " rolled " .. entry.val
+                if entry.val == 1 then
+                    line = ColorText(CrossGamble.COLOR.RED, line .. " (ELIMINATED)")
+                else
+                    line = ColorText(CrossGamble.COLOR.GOLD, line)
+                end
+                row:SetText(line)
+                row:Show()
+                y = y + UI.ROW_H
+            end
+        end
+    else
+        for name, p in pairs(s.participants) do
+            if p.accepted then
+                i = i + 1
+                local row = pw.rollRows[i]
+                if not row then
+                    row = pw.rollContent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                    row:SetWidth(UI.MAIN_W - 60)
+                    pw.rollRows[i] = row
+                end
+                local rollStr = p.rolled
+                    and ColorText(CrossGamble.COLOR.GREEN, " rolled " .. p.rollValue)
+                    or  ColorText(CrossGamble.COLOR.ORANGE, " waiting...")
+                row:SetPoint("TOPLEFT", pw.rollContent, "TOPLEFT", 4, -y)
+                row:SetText(CrossGamble.ShortName(name) .. rollStr)
+                row:Show()
+                y = y + UI.ROW_H
+            end
         end
     end
     pw.rollContent:SetHeight(math.max(y, 10))
 
     local me = s.participants[CrossGamble.PlayerName()]
-    if me and me.rolled then pw.rollBtn:Hide() end
+    if s.gameMode ~= CrossGamble.GAMEMODE.DEATHROLL then
+        if me and me.rolled then pw.rollBtn:Hide() end
+    end
+end
+
+function CrossGamble.UI_UpdateDeathrollUI()
+    local s = CrossGamble.session
+    if s.gameMode ~= CrossGamble.GAMEMODE.DEATHROLL then
+        pw.instrLbl:SetText("Type /roll <max> in chat, or press Roll Now!")
+        pw.rollBtn:SetEnabled(true)
+        return
+    end
+    if not s.deathroll then return end
+
+    pw.rollBtn:Show()
+    pw.instrLbl:Show()
+
+    if s.deathroll.phase == "ORDER" then
+        pw.instrLbl:SetText("Deathroll order: roll 1-100")
+        local me = s.participants[CrossGamble.PlayerName()]
+        pw.rollBtn:SetEnabled(me and not me.rolled)
+    elseif s.deathroll.phase == "ACTIVE" then
+        local current = s.deathroll.order[s.deathroll.currentIndex]
+        if current then
+            pw.instrLbl:SetText("Deathroll: " .. CrossGamble.ShortName(current)
+                .. " rolls 1-" .. s.deathroll.currentMax)
+        end
+        pw.rollBtn:SetEnabled(current == CrossGamble.PlayerName())
+    else
+        pw.rollBtn:SetEnabled(false)
+    end
 end
 
 function CrossGamble.OnRollButtonClick()
     local s = CrossGamble.session
     if s.state ~= CrossGamble.STATE.ACTIVE then return end
     local me = s.participants[CrossGamble.PlayerName()]
+    if s.gameMode == CrossGamble.GAMEMODE.DEATHROLL then
+        if not s.deathroll then return end
+        if s.deathroll.phase == "ORDER" then
+            if me and me.rolled then return end
+            RandomRoll(1, 100)
+        elseif s.deathroll.phase == "ACTIVE" then
+            local current = s.deathroll.order[s.deathroll.currentIndex]
+            if current ~= CrossGamble.PlayerName() then return end
+            RandomRoll(1, s.deathroll.currentMax)
+        end
+        return
+    end
+
     if me and me.rolled then return end
     RandomRoll(1, s.goldPerRound)
 end
@@ -917,7 +1061,8 @@ function CrossGamble.UI_UpdateStandings()
             local r = GetOrCreateRow(idx)
             r:SetPoint("TOPLEFT", pw.standContent, "TOPLEFT", 4, -y)
 
-            local confirmed = s.payout.confirmations[entry.creditor]
+            local key = entry.debtor .. "|" .. entry.creditor .. "|" .. entry.amount
+            local confirmed = s.payout.confirmations[key]
             local status = confirmed
                 and ColorText(CrossGamble.COLOR.GREEN, " confirmed")
                 or  ColorText(CrossGamble.COLOR.GREY, " waiting")
@@ -935,7 +1080,7 @@ function CrossGamble.UI_UpdateStandings()
                 r.check:SetEnabled(not confirmed)
                 r.check:SetScript("OnClick", function(self)
                     if self:GetChecked() then
-                        CrossGamble.ConfirmPayout()
+                        CrossGamble.ConfirmPayout(entry.debtor, entry.creditor, entry.amount)
                     else
                         self:SetChecked(true)
                     end
@@ -955,20 +1100,36 @@ function CrossGamble.UI_UpdateStandings()
         pw.standHdr:SetText(ColorText(CrossGamble.COLOR.BLUE, "Session Standings"))
     end
 
+    local y = 0
+    local rowIdx = 0
+    if s.gameMode == CrossGamble.GAMEMODE.DEATHROLL and s.deathroll and #s.deathroll.eliminated > 0 then
+        for _, name in ipairs(s.deathroll.eliminated) do
+            rowIdx = rowIdx + 1
+            local r = GetOrCreateRow(rowIdx)
+            r:SetPoint("TOPLEFT", pw.standContent, "TOPLEFT", 4, -y)
+            r.text:SetText(ColorText(CrossGamble.COLOR.RED,
+                CrossGamble.ShortName(name) .. " eliminated"))
+            r.check:Hide()
+            r:Show()
+            y = y + UI.ROW_H + 4
+        end
+    end
+
     local list = CrossGamble.GetNetDebtList()
     if #list == 0 then
-        local r = GetOrCreateRow(1)
-        r:SetPoint("TOPLEFT", pw.standContent, "TOPLEFT", 4, 0)
+        rowIdx = rowIdx + 1
+        local r = GetOrCreateRow(rowIdx)
+        r:SetPoint("TOPLEFT", pw.standContent, "TOPLEFT", 4, -y)
         r.text:SetText(ColorText(CrossGamble.COLOR.GREY, "No debts yet - standings update after each round"))
         r.check:Hide()
         r:Show()
-        pw.standContent:SetHeight(UI.ROW_H)
+        pw.standContent:SetHeight(math.max(y + UI.ROW_H, 10))
         return
     end
 
-    local y = 0
     for idx, entry in ipairs(list) do
-        local r = GetOrCreateRow(idx)
+        rowIdx = rowIdx + 1
+        local r = GetOrCreateRow(rowIdx)
         r:SetPoint("TOPLEFT", pw.standContent, "TOPLEFT", 4, -y)
         r.text:SetText(
             ColorText(CrossGamble.COLOR.RED,   CrossGamble.ShortName(entry.debtor))
@@ -1075,6 +1236,12 @@ function CrossGamble.UI_UpdateSessionHistory()
             .. ColorText(CrossGamble.COLOR.BLUE, CrossGamble.ShortName(entry.leader))
             .. ColorText(CrossGamble.COLOR.GREY,
                 "  [" .. entry.rounds .. "r x " .. entry.gold .. "g]"))
+        if entry.mode then
+            local modeLabel = (entry.mode == CrossGamble.GAMEMODE.DEATHROLL) and "Deathroll" or "Roll difference"
+            row.hdr:SetText(row.hdr:GetText()
+                .. "  " .. ColorText(CrossGamble.COLOR.GREY, "Mode: ")
+                .. ColorText(CrossGamble.COLOR.GOLD, modeLabel))
+        end
 
         local realIdx = si
         row.delBtn:SetScript("OnClick", function()
@@ -1306,6 +1473,12 @@ function CrossGamble.UI_FormatEventsSummary()
     return ColorText(CrossGamble.COLOR.GREY, "Events:") .. "\n" .. table.concat(lines, "\n")
 end
 
+function CrossGamble.UI_FormatGamemode()
+    local mode = CrossGamble.session.gameMode
+    local label = (mode == CrossGamble.GAMEMODE.DEATHROLL) and "Deathroll" or "Roll difference"
+    return ColorText(CrossGamble.COLOR.GREY, "Gamemode: ") .. ColorText(CrossGamble.COLOR.GOLD, label)
+end
+
 function CrossGamble.UI_ShowInvitePopup(leaderName, gold)
     CrossGamble.UI_Build()
 
@@ -1352,6 +1525,7 @@ function CrossGamble.UI_ShowInvitePopup(leaderName, gold)
         .. " invites you to gamble!\n\nMax Roll per Round: "
         .. ColorText(CrossGamble.COLOR.GOLD, tostring(gold) .. "g")
         .. "\n" .. ColorText(CrossGamble.COLOR.GREY, "(Unlimited rounds - vote to end)")
+        .. "\n" .. CrossGamble.UI_FormatGamemode()
         .. "\n\n" .. CrossGamble.UI_FormatEventsSummary())
     invitePopup:Show()
     PlaySound(850)

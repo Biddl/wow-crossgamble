@@ -8,6 +8,7 @@ CrossGamble.session = {
 
     -- Config
     goldPerRound    = 100,
+    gameMode        = CrossGamble.GAMEMODE.ROLL_DIFF,
 
     -- Participants: { ["Name-Realm"] = { accepted=bool, rolled=false, rollValue=nil } }
     participants    = {},
@@ -36,6 +37,9 @@ CrossGamble.session = {
     -- active event state (e.g., double or nothing)
     event           = nil,
 
+    -- deathroll state
+    deathroll       = nil,
+
     -- pending sound for last round (resolved after event logic)
     soundPending    = nil,
 }
@@ -46,6 +50,7 @@ function CrossGamble.ResetSession()
     s.isLeader      = false
     s.leaderName    = nil
     s.goldPerRound  = 100
+    s.gameMode      = CrossGamble.GAMEMODE.ROLL_DIFF
     s.participants  = {}
     s.currentRound  = 0
     s.votes         = {}
@@ -54,6 +59,7 @@ function CrossGamble.ResetSession()
     s.payout        = { confirmations = {} }
     s.events        = { double = { enabled = false, chance = 10.00 } }
     s.event         = nil
+    s.deathroll     = nil
     s.soundPending  = nil
 end
 
@@ -126,6 +132,7 @@ function CrossGamble.ArchiveSession()
         leader       = s.leaderName or "Unknown",
         rounds       = s.currentRound,   -- actual rounds played
         gold         = s.goldPerRound,
+        mode         = s.gameMode or CrossGamble.GAMEMODE.ROLL_DIFF,
         debts        = debts,
         participants = participants,
     }

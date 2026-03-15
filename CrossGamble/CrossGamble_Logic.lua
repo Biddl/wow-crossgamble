@@ -84,6 +84,7 @@ end
 function CrossGamble.LeaderStartSession(gold)
     local s = CrossGamble.session
     CrossGamble.ResetSession()
+    s.gameMode    = CrossGamble.pendingGameMode or s.gameMode
     s.state        = CrossGamble.STATE.WAITING
     s.isLeader     = true
     s.leaderName   = CrossGamble.PlayerName()
@@ -118,7 +119,12 @@ function CrossGamble.LeaderInitiateRounds()
 
     s.state = CrossGamble.STATE.ACTIVE
     CrossGamble.SendStart()
-    CrossGamble.StartRound(1)
+    if s.gameMode == CrossGamble.GAMEMODE.DEATHROLL then
+        CrossGamble.InitDeathroll()
+        CrossGamble.UI_ShowRoundScreen(1)
+    else
+        CrossGamble.StartRound(1)
+    end
 end
 
 -- ───────────────────────────────────────────────
@@ -209,6 +215,108 @@ function CrossGamble.ApplyRoundResult(roundNum, loser, winner, debt, rollsStr)
     if s.isLeader then
         CrossGamble.TryTriggerEvent(roundNum, loser, winner, debt)
     end
+end
+
+function CrossGamble.InitDeathroll()
+    local s = CrossGamble.session
+    s.deathroll = {
+        phase      = "ORDER",
+        order      = {},
+        orderRolls = {},
+        rollLog    = {},
+        currentIndex = 1,
+        currentMax = nil,
+        eliminated = {},
+    }
+    for _, p in pairs(s.participants) do
+        if p.accepted then
+            p.rolled = false
+            p.rollValue = nil
+        end
+    end
+end
+
+function CrossGamble.ProcessDeathrollRoll(name, value)
+    local s = CrossGamble.session
+    if not s.deathroll then return end
+
+    if s.deathroll.phase == "ORDER" then
+        local p = s.participants[name]
+        if not p or p.rolled then return end
+        p.rolled = true
+        p.rollValue = value
+        s.deathroll.orderRolls[name] = value
+
+        if CrossGamble.AllRolled() then
+            local ordered = {}
+            for n, v in pairs(s.deathroll.orderRolls) do
+                table.insert(ordered, { name = n, val = v })
+            end
+            table.sort(ordered, function(a, b) return a.val > b.val end)
+            s.deathroll.order = {}
+            for _, entry in ipairs(ordered) do
+                table.insert(s.deathroll.order, entry.name)
+            end
+            s.deathroll.phase = "ACTIVE"
+            s.deathroll.currentIndex = 1
+            s.deathroll.currentMax = s.goldPerRound * 10
+            for _, p2 in pairs(s.participants) do
+                if p2.accepted then
+                    p2.rolled = false
+                end
+            end
+        end
+        CrossGamble.UI_UpdateRollStatus()
+        CrossGamble.UI_UpdateDeathrollUI()
+        return
+    end
+
+    if s.deathroll.phase ~= "ACTIVE" then return end
+    local currentPlayer = s.deathroll.order[s.deathroll.currentIndex]
+    if name ~= currentPlayer then return end
+
+    local p = s.participants[name]
+    if p then p.rollValue = value end
+    table.insert(s.deathroll.rollLog, { name = name, val = value })
+
+    if value == 1 then
+        table.insert(s.deathroll.eliminated, name)
+        table.remove(s.deathroll.order, s.deathroll.currentIndex)
+        if #s.deathroll.order == 1 then
+            local winner = s.deathroll.order[1]
+            for loserName, pData in pairs(s.participants) do
+                if pData.accepted and loserName ~= winner then
+                    CrossGamble.AddDebt(loserName, winner, s.goldPerRound)
+                    if loserName == CrossGamble.PlayerName() then
+                        PlaySoundFile("Interface\\AddOns\\CrossGamble\\faah.mp3", "Master")
+                    end
+                end
+            end
+            if winner == CrossGamble.PlayerName() then
+                PlaySoundFile("Interface\\AddOns\\CrossGamble\\chaching.mp3", "Master")
+            end
+            s.state = CrossGamble.STATE.BETWEEN_ROUNDS
+            s.deathroll.phase = "DONE"
+            CrossGamble.UI_UpdateStandings()
+            if s.isLeader then
+                CrossGamble.StartPayoutConfirmation()
+            else
+                CrossGamble.UI_ShowBetweenRounds()
+            end
+            return
+        end
+        s.deathroll.currentIndex = 1
+        s.deathroll.currentMax = s.goldPerRound * 10
+    else
+        s.deathroll.currentMax = value
+        s.deathroll.currentIndex = s.deathroll.currentIndex + 1
+        if s.deathroll.currentIndex > #s.deathroll.order then
+            s.deathroll.currentIndex = 1
+        end
+    end
+
+    CrossGamble.UI_UpdateRollStatus()
+    CrossGamble.UI_UpdateDeathrollUI()
 end
 
 function CrossGamble.TryTriggerEvent(roundNum, loser, winner, debt)
@@ -308,8 +416,12 @@ function CrossGamble.OnChatMessage(msg)
 
     for name, pData in pairs(s.participants) do
         if pData.accepted and CrossGamble.ShortName(name) == rollerShort then
-            if not pData.rolled and name == CrossGamble.PlayerName() then
+            if name == CrossGamble.PlayerName() then
+                if s.gameMode == CrossGamble.GAMEMODE.DEATHROLL then
+                    CrossGamble.SendRollResult(value)
+                elseif not pData.rolled then
                 CrossGamble.SendRollResult(value)
+                end
             end
             break
         end
@@ -329,6 +441,7 @@ function CrossGamble.OnReceiveInvite(sender, payload)
     local leaderName = parts[2]
     local leaderVersion = parts[3]
     local eventsStr = parts[4]
+    local modeStr = parts[5]
     if not gold or not leaderName then return end
 
     local s = CrossGamble.session
@@ -337,6 +450,9 @@ function CrossGamble.OnReceiveInvite(sender, payload)
     s.leaderName   = leaderName
     s.goldPerRound = tonumber(gold)
     s.events       = CrossGamble.ParseEventPayload(eventsStr)
+    s.gameMode     = modeStr == CrossGamble.GAMEMODE.DEATHROLL
+        and CrossGamble.GAMEMODE.DEATHROLL
+        or CrossGamble.GAMEMODE.ROLL_DIFF
 
     CrossGamble.AddParticipant(CrossGamble.PlayerName())
     CrossGamble.UI_ShowInvitePopup(leaderName, tonumber(gold))
@@ -475,6 +591,10 @@ function CrossGamble.OnReceiveStart(sender, payload)
         CrossGamble.AddParticipant(name)
         s.participants[name].accepted = true
     end
+    if s.gameMode == CrossGamble.GAMEMODE.DEATHROLL then
+        CrossGamble.InitDeathroll()
+        CrossGamble.UI_ShowRoundScreen(1)
+    end
 end
 
 function CrossGamble.OnReceiveNextRound(sender, payload)
@@ -505,10 +625,21 @@ function CrossGamble.OnReceiveRollResult(payload)
 
     local s = CrossGamble.session
     local p = s.participants[name]
-    if not p or not p.accepted or p.rolled then return end
+    if not p or not p.accepted then return end
 
+    if s.gameMode == CrossGamble.GAMEMODE.DEATHROLL then
+        if s.deathroll and s.deathroll.phase == "ORDER" then
+            if p.rolled then return end
+        end
+        p.rollValue = value
+        CrossGamble.ProcessDeathrollRoll(name, value)
+        return
+    end
+
+    if p.rolled then return end
     p.rolled    = true
     p.rollValue = value
+
     CrossGamble.UI_UpdateRollStatus()
 
     if s.isLeader and CrossGamble.AllRolled() then
@@ -546,9 +677,10 @@ end
 
 function CrossGamble.AllPayoutConfirmed()
     local s = CrossGamble.session
-    local targets = CrossGamble.GetPayoutTargets()
-    for creditor, _ in pairs(targets) do
-        if not s.payout.confirmations[creditor] then
+    local list = CrossGamble.GetNetDebtList()
+    for _, entry in ipairs(list) do
+        local key = entry.debtor .. "|" .. entry.creditor .. "|" .. entry.amount
+        if not s.payout.confirmations[key] then
             return false
         end
     end
@@ -589,22 +721,32 @@ function CrossGamble.OnReceivePayoutStart(sender)
     CrossGamble.UI_ShowPayoutConfirmation()
 end
 
-function CrossGamble.ConfirmPayout()
+function CrossGamble.ConfirmPayout(debtor, creditor, amount)
     local s = CrossGamble.session
     if s.state ~= CrossGamble.STATE.PAYOUT_CONFIRM then return end
     local me = CrossGamble.PlayerName()
-    local targets = CrossGamble.GetPayoutTargets()
-    if not targets[me] then return end
-    if s.payout.confirmations[me] then return end
-    CrossGamble.SendPayoutConfirm()
+    if me ~= creditor then return end
+    if not debtor or not creditor or not amount then return end
+    local key = debtor .. "|" .. creditor .. "|" .. amount
+    if s.payout.confirmations[key] then return end
+    CrossGamble.SendPayoutConfirm(debtor, creditor, amount)
 end
 
-function CrossGamble.OnReceivePayoutConfirm(playerName)
+function CrossGamble.OnReceivePayoutConfirm(debtor, creditor, amount)
     local s = CrossGamble.session
     if s.state ~= CrossGamble.STATE.PAYOUT_CONFIRM then return end
-    local targets = CrossGamble.GetPayoutTargets()
-    if not targets[playerName] then return end
-    s.payout.confirmations[playerName] = true
+    if not debtor or not creditor or not amount then return end
+    local list = CrossGamble.GetNetDebtList()
+    local found = false
+    for _, entry in ipairs(list) do
+        if entry.debtor == debtor and entry.creditor == creditor and entry.amount == amount then
+            found = true
+            break
+        end
+    end
+    if not found then return end
+    local key = debtor .. "|" .. creditor .. "|" .. amount
+    s.payout.confirmations[key] = true
     CrossGamble.UI_UpdateStandings()
     CrossGamble.UI_UpdatePayoutStatus()
     if s.isLeader and CrossGamble.AllPayoutConfirmed() then

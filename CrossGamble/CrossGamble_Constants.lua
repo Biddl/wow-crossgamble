@@ -18,6 +18,11 @@ CrossGamble.STATE = {
     FINISHED        = "FINISHED",
 }
 
+CrossGamble.GAMEMODE = {
+    ROLL_DIFF = "ROLL_DIFF",
+    DEATHROLL = "DEATHROLL",
+}
+
 -- Message types sent over addon channel
 CrossGamble.MSG = {
     -- Leader → All
