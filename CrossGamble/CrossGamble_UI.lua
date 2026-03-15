@@ -449,7 +449,7 @@ local doublePopup
 
 function CrossGamble.UI_ShowDoubleOrNothingPopup()
     local s = CrossGamble.session
-    if not s.event or s.event.type ~= "DOUBLE" or s.event.loser ~= CrossGamble.PlayerName() then
+    if not s.event or s.event.type ~= "DOUBLE" then
         if doublePopup then doublePopup:Hide() end
         return
     end
@@ -476,17 +476,74 @@ function CrossGamble.UI_ShowDoubleOrNothingPopup()
         doublePopup.body:SetJustifyH("CENTER")
         doublePopup.body:SetText("Roll 1-2 to double or erase your debt.")
 
+        doublePopup.status = doublePopup:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        doublePopup.status:SetPoint("TOP", doublePopup, "TOP", 0, -58)
+        doublePopup.status:SetWidth(230)
+        doublePopup.status:SetJustifyH("CENTER")
+
         doublePopup.rollBtn = MakeButton(doublePopup, 140, 28, "Roll 1-2", function()
             RandomRoll(1, 2)
         end)
         doublePopup.rollBtn:SetPoint("BOTTOM", doublePopup, "BOTTOM", 0, 16)
+
+        doublePopup.barBg = doublePopup:CreateTexture(nil, "BACKGROUND")
+        doublePopup.barBg:SetColorTexture(0, 0, 0, 0.4)
+        doublePopup.barBg:SetPoint("BOTTOMLEFT", doublePopup, "BOTTOMLEFT", 12, 6)
+        doublePopup.barBg:SetPoint("BOTTOMRIGHT", doublePopup, "BOTTOMRIGHT", -12, 6)
+        doublePopup.barBg:SetHeight(6)
+
+        doublePopup.barFill = doublePopup:CreateTexture(nil, "ARTWORK")
+        doublePopup.barFill:SetColorTexture(1, 0.82, 0.1, 0.9)
+        doublePopup.barFill:SetPoint("BOTTOMLEFT", doublePopup.barBg, "BOTTOMLEFT", 0, 0)
+        doublePopup.barFill:SetHeight(6)
+        doublePopup.barFill:SetWidth(0)
+
+        doublePopup.timerActive = false
+        doublePopup.startTime = 0
+        doublePopup.duration = 5
+        doublePopup:SetScript("OnUpdate", function(self, elapsed)
+            if not self.timerActive then return end
+            self.startTime = self.startTime + elapsed
+            local p = math.min(self.startTime / self.duration, 1)
+            local w = self.barBg:GetWidth() * p
+            self.barFill:SetWidth(w)
+            if p >= 1 then
+                self.timerActive = false
+                self:Hide()
+                CrossGamble.OnEventDisplayDone()
+            end
+        end)
+    end
+
+    local isLoser = (s.event.loser == CrossGamble.PlayerName())
+    doublePopup.rollBtn:SetShown(isLoser and s.event.pending)
+
+    if s.event.pending then
+        doublePopup.status:SetText(ColorText(CrossGamble.COLOR.GREY, "Waiting for roll..."))
+        doublePopup.barFill:SetWidth(0)
+        doublePopup.timerActive = false
+    else
+        if s.event.result == "DOUBLE" then
+            doublePopup.status:SetText(ColorText(CrossGamble.COLOR.RED, "Result: Pays DOUBLE"))
+        elseif s.event.result == "ERASE" then
+            doublePopup.status:SetText(ColorText(CrossGamble.COLOR.GREEN, "Result: Debt ERASED"))
+        else
+            doublePopup.status:SetText(ColorText(CrossGamble.COLOR.GREY, "Result: —"))
+        end
+        if not doublePopup.timerActive then
+            doublePopup.startTime = 0
+            doublePopup.timerActive = true
+        end
     end
 
     doublePopup:Show()
 end
 
 function CrossGamble.UI_HideDoubleOrNothingPopup()
-    if doublePopup then doublePopup:Hide() end
+    if doublePopup then
+        doublePopup.timerActive = false
+        doublePopup:Hide()
+    end
 end
 
 function CrossGamble.UI_GetEventConfig()
@@ -561,7 +618,7 @@ function CrossGamble.UI_UpdateVoteStatus()
     local s = CrossGamble.session
     if s.state ~= CrossGamble.STATE.BETWEEN_ROUNDS then return end
 
-    if s.event and s.event.pending then
+    if s.event and (s.event.pending or s.event.waiting) then
         pw.nextRoundBtn:SetEnabled(false)
         pw.endSessionBtn:SetEnabled(false)
         pw.voteStatusLbl:SetText(ColorText(CrossGamble.COLOR.ORANGE, "Resolving event..."))

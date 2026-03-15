@@ -362,6 +362,7 @@ function CrossGamble.OnReceiveEventTrigger(sender, payload)
         winner = winner,
         debt   = tonumber(debt) or 0,
         pending = true,
+        result = nil,
     }
 
     CrossGamble.UI_ShowDoubleOrNothingPopup()
@@ -403,11 +404,22 @@ function CrossGamble.OnReceiveEventResult(sender, payload)
         end
     end
 
-    s.event = nil
-    CrossGamble.UI_HideDoubleOrNothingPopup()
+    s.event.result = result
+    s.event.pending = false
+    s.event.waiting = true
+    CrossGamble.UI_ShowDoubleOrNothingPopup()
     CrossGamble.UI_UpdateStandings()
     CrossGamble.UI_UpdatePreviousRounds()
     CrossGamble.UI_UpdateVoteStatus()
+end
+
+function CrossGamble.OnEventDisplayDone()
+    local s = CrossGamble.session
+    if not s.event then return end
+    if s.event.waiting then
+        s.event = nil
+        CrossGamble.UI_UpdateVoteStatus()
+    end
 end
 
 function CrossGamble.OnReceiveVersionCheck(sender, version)
