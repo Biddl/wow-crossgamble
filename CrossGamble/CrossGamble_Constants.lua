@@ -5,7 +5,7 @@ CrossGamble = CrossGamble or {}
 
 -- Addon metadata
 CrossGamble.NAME         = "CrossGamble"
-CrossGamble.VERSION      = "1.0.0"
+CrossGamble.VERSION      = "0.1.0"
 CrossGamble.PREFIX       = "CG12"   -- addon comm channel prefix (max 16 chars)
 
 -- Session states
@@ -29,6 +29,8 @@ CrossGamble.MSG = {
     ROUND_RESULT    = "ROUND_RESULT",
     SESSION_RESET   = "SESSION_RESET",  -- kept for backward compat, no longer sent
     PAYOUT_START    = "PAYOUT_START",
+    VERSION_CHECK   = "VERSION_CHECK",
+    VERSION_MISMATCH= "VERSION_MISMATCH",
 
     -- Member → All
     ACCEPT          = "ACCEPT",

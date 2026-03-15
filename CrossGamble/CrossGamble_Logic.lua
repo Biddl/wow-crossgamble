@@ -52,6 +52,7 @@ function CrossGamble.LeaderStartSession(gold)
     s.participants[CrossGamble.PlayerName()].accepted = true
 
     CrossGamble.SendInvite(gold)
+    CrossGamble.SendVersionCheck()
     CrossGamble.SendAccept()  -- so members see leader in list
     CrossGamble.UI_ShowWaitingScreen()
 end
@@ -238,8 +239,11 @@ function CrossGamble.OnReceiveInvite(sender, payload)
     if sender == CrossGamble.PlayerName() then return end
     if CrossGamble.session.state ~= CrossGamble.STATE.IDLE then return end
 
-    local gold, leaderName = payload:match("^(%d+)|(.+)$")
-    if not gold then return end
+    local gold, leaderName, leaderVersion = payload:match("^(%d+)|([^|]+)|(.+)$")
+    if not gold then
+        gold, leaderName = payload:match("^(%d+)|(.+)$")
+    end
+    if not gold or not leaderName then return end
 
     local s = CrossGamble.session
     s.state        = CrossGamble.STATE.WAITING
@@ -249,14 +253,39 @@ function CrossGamble.OnReceiveInvite(sender, payload)
 
     CrossGamble.AddParticipant(CrossGamble.PlayerName())
     CrossGamble.UI_ShowInvitePopup(leaderName, tonumber(gold))
+
+    if leaderVersion and leaderVersion ~= "" and leaderVersion ~= CrossGamble.VERSION then
+        CrossGamble.UI_ShowMessage("Version mismatch with leader (" .. leaderVersion .. "). Please update CrossGamble.")
+    end
 end
 
-function CrossGamble.OnReceiveAccept(senderName)
+function CrossGamble.OnReceiveAccept(payload)
     local s = CrossGamble.session
     if s.state ~= CrossGamble.STATE.WAITING then return end
+    local senderName, senderVersion = payload:match("^([^|]+)|(.+)$")
+    if not senderName then
+        senderName = payload
+        senderVersion = nil
+    end
+    if not senderName or senderName == "" then return end
     CrossGamble.AddParticipant(senderName)
     s.participants[senderName].accepted = true
+    if s.isLeader and senderVersion and senderVersion ~= "" and senderVersion ~= CrossGamble.VERSION then
+        CrossGamble.SendVersionMismatch(senderName, CrossGamble.VERSION)
+    end
     CrossGamble.UI_UpdateWaitingList()
+end
+
+function CrossGamble.OnReceiveVersionCheck(sender, version)
+    if not version or version == "" then return end
+    if version ~= CrossGamble.VERSION then
+        CrossGamble.UI_ShowMessage("Version mismatch with leader (" .. version .. "). Please update CrossGamble.")
+    end
+end
+
+function CrossGamble.OnReceiveVersionMismatch(targetName, leaderVersion)
+    if CrossGamble.PlayerName() ~= targetName then return end
+    CrossGamble.UI_ShowMessage("Your CrossGamble version does not match leader (" .. leaderVersion .. "). Please update.")
 end
 
 function CrossGamble.OnReceiveDecline(senderName)

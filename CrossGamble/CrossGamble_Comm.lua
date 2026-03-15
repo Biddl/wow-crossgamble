@@ -14,8 +14,8 @@ end
 -- ── Leader → All ──────────────────────────────
 
 function CrossGamble.SendInvite(gold)
-    -- payload: gold|leaderName
-    SendParty(CrossGamble.MSG.INVITE, gold .. "|" .. CrossGamble.PlayerName())
+    -- payload: gold|leaderName|version
+    SendParty(CrossGamble.MSG.INVITE, gold .. "|" .. CrossGamble.PlayerName() .. "|" .. CrossGamble.VERSION)
 end
 
 function CrossGamble.SendStart()
@@ -43,6 +43,14 @@ function CrossGamble.SendPayoutStart()
     SendParty(CrossGamble.MSG.PAYOUT_START, "")
 end
 
+function CrossGamble.SendVersionCheck()
+    SendParty(CrossGamble.MSG.VERSION_CHECK, CrossGamble.VERSION)
+end
+
+function CrossGamble.SendVersionMismatch(targetName, leaderVersion)
+    SendParty(CrossGamble.MSG.VERSION_MISMATCH, targetName .. "|" .. leaderVersion)
+end
+
 function CrossGamble.SendCancel(reason)
     SendParty(CrossGamble.MSG.CANCEL, reason or "")
 end
@@ -50,7 +58,7 @@ end
 -- ── Member → All ──────────────────────────────
 
 function CrossGamble.SendAccept()
-    SendParty(CrossGamble.MSG.ACCEPT, CrossGamble.PlayerName())
+    SendParty(CrossGamble.MSG.ACCEPT, CrossGamble.PlayerName() .. "|" .. CrossGamble.VERSION)
 end
 
 function CrossGamble.SendDecline()
@@ -106,6 +114,15 @@ function CrossGamble.OnAddonMessage(prefix, message, channel, sender)
 
     elseif msgType == CrossGamble.MSG.PAYOUT_START then
         CrossGamble.OnReceivePayoutStart(sender)
+
+    elseif msgType == CrossGamble.MSG.VERSION_CHECK then
+        CrossGamble.OnReceiveVersionCheck(sender, payload)
+
+    elseif msgType == CrossGamble.MSG.VERSION_MISMATCH then
+        local targetName, leaderVersion = payload:match("^(.+)|(.+)$")
+        if targetName and leaderVersion then
+            CrossGamble.OnReceiveVersionMismatch(targetName, leaderVersion)
+        end
 
     elseif msgType == CrossGamble.MSG.CANCEL and not isSelf then
         CrossGamble.OnReceiveCancel(sender, payload)
