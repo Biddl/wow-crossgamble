@@ -124,6 +124,7 @@ function CrossGamble.OnLoad()
     -- Initialise SavedVariables
     CrossGambleDB = CrossGambleDB or {}
     CrossGambleDB.sessionHistory = CrossGambleDB.sessionHistory or {}
+    CrossGamble.EnsureAccountCharacter()
 
     -- Slash commands
     SLASH_CROSSGAMBLE1 = "/cg"

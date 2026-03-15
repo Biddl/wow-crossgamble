@@ -1005,7 +1005,6 @@ end
 
 function CrossGamble.UI_UpdateBalance()
     if not bw.totalVal then return end
-    local me = CrossGamble.PlayerName()
     local db = CrossGambleDB and CrossGambleDB.sessionHistory or {}
 
     local perPlayer, totalNet, sessionsPlayed = {}, 0, 0
@@ -1013,21 +1012,27 @@ function CrossGamble.UI_UpdateBalance()
     for _, sess in ipairs(db) do
         local iPlayed = false
         for _, debt in ipairs(sess.debts) do
-            if debt.debtor == me or debt.creditor == me then
+            local debtorMine = CrossGamble.IsMyCharacter(debt.debtor)
+            local creditorMine = CrossGamble.IsMyCharacter(debt.creditor)
+            if debtorMine or creditorMine then
                 iPlayed = true
-                local other, delta
-                if debt.debtor == me then
-                    other = debt.creditor; delta = -debt.amount
-                else
-                    other = debt.debtor;  delta =  debt.amount
+                if not (debtorMine and creditorMine) then
+                    local other, delta
+                    if debtorMine then
+                        other = debt.creditor; delta = -debt.amount
+                    else
+                        other = debt.debtor;  delta =  debt.amount
+                    end
+                    if not CrossGamble.IsMyCharacter(other) then
+                        perPlayer[other] = (perPlayer[other] or 0) + delta
+                    end
+                    totalNet = totalNet + delta
                 end
-                perPlayer[other] = (perPlayer[other] or 0) + delta
-                totalNet = totalNet + delta
             end
         end
         if not iPlayed and sess.participants then
             for _, name in ipairs(sess.participants) do
-                if name == me then iPlayed = true; break end
+                if CrossGamble.IsMyCharacter(name) then iPlayed = true; break end
             end
         end
         if iPlayed then sessionsPlayed = sessionsPlayed + 1 end

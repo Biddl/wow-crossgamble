@@ -21,6 +21,21 @@ function CrossGamble.ShortName(nameRealm)
     return nameRealm:match("^([^-]+)") or nameRealm
 end
 
+function CrossGamble.EnsureAccountCharacter()
+    CrossGambleDB = CrossGambleDB or {}
+    CrossGambleDB.accountCharacters = CrossGambleDB.accountCharacters or {}
+    local me = CrossGamble.PlayerName()
+    if not CrossGambleDB.accountCharacters[me] then
+        CrossGambleDB.accountCharacters[me] = true
+    end
+end
+
+function CrossGamble.IsMyCharacter(name)
+    return CrossGambleDB
+        and CrossGambleDB.accountCharacters
+        and CrossGambleDB.accountCharacters[name] == true
+end
+
 -- ───────────────────────────────────────────────
 -- Session start
 -- ───────────────────────────────────────────────
