@@ -2,7 +2,7 @@
 ## Title: CrossGamble
 ## Notes: Party gold gambling - roll for gold across rounds
 ## Author: CrossGamble
-## Version: 0.1.0
+## Version: 0.2.0
 ## DefaultState: Enabled
 ## SavedVariables: CrossGambleDB
 
