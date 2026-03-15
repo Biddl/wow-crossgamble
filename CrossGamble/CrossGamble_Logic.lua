@@ -36,6 +36,47 @@ function CrossGamble.IsMyCharacter(name)
         and CrossGambleDB.accountCharacters[name] == true
 end
 
+function CrossGamble.BuildEventPayload(events)
+    local parts = {}
+    if events and events.double then
+        local e = events.double
+        local en = e.enabled and "1" or "0"
+        local ch = tonumber(e.chance) or 0
+        table.insert(parts, "double:" .. en .. ":" .. string.format("%.2f", ch))
+    end
+    return table.concat(parts, ";")
+end
+
+function CrossGamble.SplitPayload(payload)
+    local parts = {}
+    if not payload or payload == "" then return parts end
+    for part in payload:gmatch("[^|]+") do
+        table.insert(parts, part)
+    end
+    return parts
+end
+
+function CrossGamble.ParseEventPayload(str)
+    local events = { double = { enabled = false, chance = 10.00 } }
+    if not str or str == "" then return events end
+    for entry in str:gmatch("[^;]+") do
+        local name, en, ch = entry:match("^(%w+):([01]):([%d%.]+)$")
+        if name == "double" then
+            events.double.enabled = (en == "1")
+            events.double.chance = tonumber(ch) or events.double.chance
+        end
+    end
+    return events
+end
+
+function CrossGamble.RemoveDebt(loser, winner, amount)
+    if amount <= 0 then return end
+    local nd = CrossGamble.session.netDebt
+    if nd[loser] and nd[loser][winner] then
+        nd[loser][winner] = math.max(0, nd[loser][winner] - amount)
+    end
+end
+
 -- ───────────────────────────────────────────────
 -- Session start
 -- ───────────────────────────────────────────────
@@ -47,6 +88,7 @@ function CrossGamble.LeaderStartSession(gold)
     s.isLeader     = true
     s.leaderName   = CrossGamble.PlayerName()
     s.goldPerRound = gold
+    s.events       = CrossGamble.UI_GetEventConfig()
 
     CrossGamble.AddParticipant(CrossGamble.PlayerName())
     s.participants[CrossGamble.PlayerName()].accepted = true
@@ -162,6 +204,24 @@ function CrossGamble.ApplyRoundResult(roundNum, loser, winner, debt, rollsStr)
     CrossGamble.UI_ShowLastRoundResult(s.roundHistory[#s.roundHistory])
     CrossGamble.UI_UpdateDebtSummary()
     CrossGamble.UI_ShowBetweenRounds()
+
+    if s.isLeader then
+        CrossGamble.TryTriggerEvent(roundNum, loser, winner, debt)
+    end
+end
+
+function CrossGamble.TryTriggerEvent(roundNum, loser, winner, debt)
+    local s = CrossGamble.session
+    local e = s.events and s.events.double
+    if not e or not e.enabled then return end
+    if debt <= 0 then return end
+    local chance = tonumber(e.chance) or 0
+    if chance <= 0 then return end
+
+    local roll = math.random(1, 10000)
+    if roll <= math.floor(chance * 100 + 0.5) then
+        CrossGamble.SendEventTrigger("DOUBLE", roundNum, loser, winner, debt)
+    end
 end
 
 -- ───────────────────────────────────────────────
@@ -213,13 +273,26 @@ end
 
 function CrossGamble.OnChatMessage(msg)
     local s = CrossGamble.session
-    if s.state ~= CrossGamble.STATE.ACTIVE then return end
-
     local rollerShort, value = msg:match("^(.+) rolls (%d+) %(1%-%d+%)%.?$")
     if not rollerShort or not value then return end
 
     value = tonumber(value)
     rollerShort = rollerShort:gsub("^%s+", ""):gsub("%s+$", "")
+
+    -- Handle double-or-nothing rolls (only loser, only 1-2 range)
+    if s.state == CrossGamble.STATE.BETWEEN_ROUNDS
+        and s.event and s.event.pending and s.event.type == "DOUBLE"
+        and s.event.loser == CrossGamble.PlayerName()
+        and msg:find("%(1%-2%)") then
+
+        if CrossGamble.ShortName(s.event.loser) == rollerShort and (value == 1 or value == 2) then
+            local result = (value == 1) and "DOUBLE" or "ERASE"
+            CrossGamble.SendEventResult("DOUBLE", s.event.round, result, value)
+        end
+        return
+    end
+
+    if s.state ~= CrossGamble.STATE.ACTIVE then return end
 
     for name, pData in pairs(s.participants) do
         if pData.accepted and CrossGamble.ShortName(name) == rollerShort then
@@ -239,10 +312,11 @@ function CrossGamble.OnReceiveInvite(sender, payload)
     if sender == CrossGamble.PlayerName() then return end
     if CrossGamble.session.state ~= CrossGamble.STATE.IDLE then return end
 
-    local gold, leaderName, leaderVersion = payload:match("^(%d+)|([^|]+)|(.+)$")
-    if not gold then
-        gold, leaderName = payload:match("^(%d+)|(.+)$")
-    end
+    local parts = CrossGamble.SplitPayload(payload)
+    local gold = parts[1]
+    local leaderName = parts[2]
+    local leaderVersion = parts[3]
+    local eventsStr = parts[4]
     if not gold or not leaderName then return end
 
     local s = CrossGamble.session
@@ -250,6 +324,7 @@ function CrossGamble.OnReceiveInvite(sender, payload)
     s.isLeader     = false
     s.leaderName   = leaderName
     s.goldPerRound = tonumber(gold)
+    s.events       = CrossGamble.ParseEventPayload(eventsStr)
 
     CrossGamble.AddParticipant(CrossGamble.PlayerName())
     CrossGamble.UI_ShowInvitePopup(leaderName, tonumber(gold))
@@ -262,11 +337,9 @@ end
 function CrossGamble.OnReceiveAccept(payload)
     local s = CrossGamble.session
     if s.state ~= CrossGamble.STATE.WAITING then return end
-    local senderName, senderVersion = payload:match("^([^|]+)|(.+)$")
-    if not senderName then
-        senderName = payload
-        senderVersion = nil
-    end
+    local parts = CrossGamble.SplitPayload(payload)
+    local senderName = parts[1]
+    local senderVersion = parts[2]
     if not senderName or senderName == "" then return end
     CrossGamble.AddParticipant(senderName)
     s.participants[senderName].accepted = true
@@ -274,6 +347,67 @@ function CrossGamble.OnReceiveAccept(payload)
         CrossGamble.SendVersionMismatch(senderName, CrossGamble.VERSION)
     end
     CrossGamble.UI_UpdateWaitingList()
+end
+
+function CrossGamble.OnReceiveEventTrigger(sender, payload)
+    local eventType, roundNum, loser, winner, debt =
+        payload:match("^([^|]+)|(%d+)|([^|]+)|([^|]+)|(%d+)$")
+    if not eventType or not roundNum then return end
+
+    local s = CrossGamble.session
+    s.event = {
+        type   = eventType,
+        round  = tonumber(roundNum),
+        loser  = loser,
+        winner = winner,
+        debt   = tonumber(debt) or 0,
+        pending = true,
+    }
+
+    CrossGamble.UI_ShowDoubleOrNothingPopup()
+    CrossGamble.UI_UpdateVoteStatus()
+end
+
+function CrossGamble.OnReceiveEventResult(sender, payload)
+    local eventType, roundNum, result, rollVal =
+        payload:match("^([^|]+)|(%d+)|([^|]+)|(.+)$")
+    if not eventType then
+        eventType, roundNum, result = payload:match("^([^|]+)|(%d+)|([^|]+)$")
+    end
+    if not eventType or not roundNum or not result then return end
+
+    local s = CrossGamble.session
+    if not s.event or not s.event.pending then return end
+    if s.event.type ~= eventType or s.event.round ~= tonumber(roundNum) then return end
+
+    local hrIndex, hr
+    for i, entry in ipairs(s.roundHistory) do
+        if entry.round == s.event.round and entry.loser == s.event.loser and entry.winner == s.event.winner then
+            hrIndex = i
+            hr = entry
+            break
+        end
+    end
+
+    if result == "DOUBLE" then
+        if hr and hr.debt > 0 then
+            CrossGamble.AddDebt(hr.loser, hr.winner, hr.debt)
+            hr.debt = hr.debt * 2
+        end
+    elseif result == "ERASE" then
+        if hr and hr.debt > 0 then
+            CrossGamble.RemoveDebt(hr.loser, hr.winner, hr.debt)
+        end
+        if hrIndex then
+            table.remove(s.roundHistory, hrIndex)
+        end
+    end
+
+    s.event = nil
+    CrossGamble.UI_HideDoubleOrNothingPopup()
+    CrossGamble.UI_UpdateStandings()
+    CrossGamble.UI_UpdatePreviousRounds()
+    CrossGamble.UI_UpdateVoteStatus()
 end
 
 function CrossGamble.OnReceiveVersionCheck(sender, version)

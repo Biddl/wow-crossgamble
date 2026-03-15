@@ -27,6 +27,14 @@ CrossGamble.session = {
     payout          = {
         confirmations = {}, -- [creditorName] = true
     },
+
+    -- event config for this session
+    events          = {
+        double = { enabled = false, chance = 10.00 },
+    },
+
+    -- active event state (e.g., double or nothing)
+    event           = nil,
 }
 
 function CrossGamble.ResetSession()
@@ -41,6 +49,8 @@ function CrossGamble.ResetSession()
     s.roundHistory  = {}
     s.netDebt       = {}
     s.payout        = { confirmations = {} }
+    s.events        = { double = { enabled = false, chance = 10.00 } }
+    s.event         = nil
 end
 
 -- Add or reset a participant entry

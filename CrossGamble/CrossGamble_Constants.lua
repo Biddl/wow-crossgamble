@@ -31,6 +31,8 @@ CrossGamble.MSG = {
     PAYOUT_START    = "PAYOUT_START",
     VERSION_CHECK   = "VERSION_CHECK",
     VERSION_MISMATCH= "VERSION_MISMATCH",
+    EVENT_TRIGGER   = "EVENT_TRIGGER",
+    EVENT_RESULT    = "EVENT_RESULT",
 
     -- Member → All
     ACCEPT          = "ACCEPT",

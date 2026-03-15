@@ -253,24 +253,48 @@ function CrossGamble.UI_BuildPlayTab()
     pw.goldEB:SetPoint("LEFT", gLbl, "RIGHT", 8, 0)
     pw.goldEB:SetText("100")
 
+    -- Events section
+    MakeDivider(pw.setupPanel, -90)
+
+    local eHdr = pw.setupPanel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    eHdr:SetPoint("TOPLEFT", 10, -98)
+    eHdr:SetText(ColorText(CrossGamble.COLOR.BLUE, "Events"))
+
+    pw.eventDoubleCheck = CreateFrame("CheckButton", nil, pw.setupPanel, "ChatConfigCheckButtonTemplate")
+    pw.eventDoubleCheck:SetPoint("TOPLEFT", 10, -120)
+    pw.eventDoubleCheck:SetSize(20, 20)
+    pw.eventDoubleCheck:SetChecked(false)
+
+    local eLbl = pw.setupPanel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    eLbl:SetPoint("LEFT", pw.eventDoubleCheck, "RIGHT", 6, 0)
+    eLbl:SetText("Double or Nothing")
+
+    local chanceLbl = pw.setupPanel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    chanceLbl:SetPoint("LEFT", eLbl, "RIGHT", 12, 0)
+    chanceLbl:SetText("Chance %:")
+
+    pw.eventDoubleChance = MakeEditBox(pw.setupPanel, 70, 22, false)
+    pw.eventDoubleChance:SetPoint("LEFT", chanceLbl, "RIGHT", 6, 0)
+    pw.eventDoubleChance:SetText("10.00")
+
     -- Start / Cancel
     pw.startBtn = MakeButton(pw.setupPanel, 155, 28, "Start Session",
         CrossGamble.OnStartSessionClick)
-    pw.startBtn:SetPoint("TOPLEFT", 10, -94)
+    pw.startBtn:SetPoint("TOPLEFT", 10, -154)
 
     pw.cancelBtn = MakeButton(pw.setupPanel, 140, 28, "Cancel Session",
         CrossGamble.OnCancelSessionClick)
     pw.cancelBtn:SetPoint("LEFT", pw.startBtn, "RIGHT", 8, 0)
     pw.cancelBtn:Hide()
 
-    MakeDivider(pw.setupPanel, -130)
+    MakeDivider(pw.setupPanel, -190)
 
     local pHdr = pw.setupPanel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    pHdr:SetPoint("TOPLEFT", 10, -138)
+    pHdr:SetPoint("TOPLEFT", 10, -198)
     pHdr:SetText(ColorText(CrossGamble.COLOR.BLUE, "Participants"))
 
     pw.partScroll, pw.partContent = MakeScrollArea(pw.setupPanel, UI.MAIN_W - 22, 200)
-    pw.partScroll:SetPoint("TOPLEFT", 6, -158)
+    pw.partScroll:SetPoint("TOPLEFT", 6, -218)
     pw.partRows = {}
 
     pw.initiateBtn = MakeButton(pw.setupPanel, 200, 32, "Initiate Rounds!",
@@ -421,6 +445,63 @@ function CrossGamble.UI_UpdateSetupTab()
     pw.partContent:SetHeight(math.max(y, 10))
 end
 
+local doublePopup
+
+function CrossGamble.UI_ShowDoubleOrNothingPopup()
+    local s = CrossGamble.session
+    if not s.event or s.event.type ~= "DOUBLE" or s.event.loser ~= CrossGamble.PlayerName() then
+        if doublePopup then doublePopup:Hide() end
+        return
+    end
+
+    if not doublePopup then
+        doublePopup = CreateFrame("Frame", "CrossGambleDoublePopup", UIParent,
+                                  "BasicFrameTemplateWithInset")
+        doublePopup:SetSize(260, 140)
+        doublePopup:SetPoint("CENTER", 0, 120)
+        doublePopup:SetMovable(true)
+        doublePopup:EnableMouse(true)
+        doublePopup:RegisterForDrag("LeftButton")
+        doublePopup:SetScript("OnDragStart", doublePopup.StartMoving)
+        doublePopup:SetScript("OnDragStop",  doublePopup.StopMovingOrSizing)
+        doublePopup:SetClampedToScreen(true)
+        doublePopup:SetFrameStrata("TOOLTIP")
+        if doublePopup.TitleText then
+            doublePopup.TitleText:SetText("DOUBLE OR NOTHING")
+        end
+
+        doublePopup.body = doublePopup:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        doublePopup.body:SetPoint("TOP", doublePopup, "TOP", 0, -36)
+        doublePopup.body:SetWidth(230)
+        doublePopup.body:SetJustifyH("CENTER")
+        doublePopup.body:SetText("Roll 1-2 to double or erase your debt.")
+
+        doublePopup.rollBtn = MakeButton(doublePopup, 140, 28, "Roll 1-2", function()
+            RandomRoll(1, 2)
+        end)
+        doublePopup.rollBtn:SetPoint("BOTTOM", doublePopup, "BOTTOM", 0, 16)
+    end
+
+    doublePopup:Show()
+end
+
+function CrossGamble.UI_HideDoubleOrNothingPopup()
+    if doublePopup then doublePopup:Hide() end
+end
+
+function CrossGamble.UI_GetEventConfig()
+    local enabled = pw.eventDoubleCheck and pw.eventDoubleCheck:GetChecked() or false
+    local chance = tonumber(pw.eventDoubleChance and pw.eventDoubleChance:GetText() or "") or 0
+    if chance < 0.01 then chance = 0.01 end
+    if chance > 100.00 then chance = 100.00 end
+    if pw.eventDoubleChance then
+        pw.eventDoubleChance:SetText(string.format("%.2f", chance))
+    end
+    return {
+        double = { enabled = enabled, chance = chance },
+    }
+end
+
 function CrossGamble.UI_UpdateWaitingList()
     CrossGamble.UI_UpdateSetupTab()
 end
@@ -472,12 +553,21 @@ function CrossGamble.UI_ShowBetweenRounds()
     pw.endSessionBtn:SetEnabled(not myVote)
 
     CrossGamble.UI_UpdateVoteStatus()
+    CrossGamble.UI_ShowDoubleOrNothingPopup()
 end
 
 function CrossGamble.UI_UpdateVoteStatus()
     if not pw.voteStatusLbl then return end
     local s = CrossGamble.session
     if s.state ~= CrossGamble.STATE.BETWEEN_ROUNDS then return end
+
+    if s.event and s.event.pending then
+        pw.nextRoundBtn:SetEnabled(false)
+        pw.endSessionBtn:SetEnabled(false)
+        pw.voteStatusLbl:SetText(ColorText(CrossGamble.COLOR.ORANGE, "Resolving event..."))
+        CrossGamble.UI_ShowDoubleOrNothingPopup()
+        return
+    end
 
     -- Disable own buttons if voted
     local myVote = s.votes[CrossGamble.PlayerName()]
@@ -1103,6 +1193,20 @@ end
 
 local invitePopup
 
+function CrossGamble.UI_FormatEventsSummary()
+    local s = CrossGamble.session
+    local events = s.events or {}
+    local lines = {}
+    if events.double and events.double.enabled then
+        local ch = tonumber(events.double.chance) or 0
+        table.insert(lines, "- Double or Nothing (" .. string.format("%.2f", ch) .. "%)")
+    end
+    if #lines == 0 then
+        return ColorText(CrossGamble.COLOR.GREY, "Events: None")
+    end
+    return ColorText(CrossGamble.COLOR.GREY, "Events:") .. "\n" .. table.concat(lines, "\n")
+end
+
 function CrossGamble.UI_ShowInvitePopup(leaderName, gold)
     CrossGamble.UI_Build()
 
@@ -1148,7 +1252,8 @@ function CrossGamble.UI_ShowInvitePopup(leaderName, gold)
         ColorText(CrossGamble.COLOR.GOLD, CrossGamble.ShortName(leaderName))
         .. " invites you to gamble!\n\nMax Roll per Round: "
         .. ColorText(CrossGamble.COLOR.GOLD, tostring(gold) .. "g")
-        .. "\n" .. ColorText(CrossGamble.COLOR.GREY, "(Unlimited rounds - vote to end)"))
+        .. "\n" .. ColorText(CrossGamble.COLOR.GREY, "(Unlimited rounds - vote to end)")
+        .. "\n\n" .. CrossGamble.UI_FormatEventsSummary())
     invitePopup:Show()
     PlaySound(850)
 end

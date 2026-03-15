@@ -14,8 +14,10 @@ end
 -- ── Leader → All ──────────────────────────────
 
 function CrossGamble.SendInvite(gold)
-    -- payload: gold|leaderName|version
-    SendParty(CrossGamble.MSG.INVITE, gold .. "|" .. CrossGamble.PlayerName() .. "|" .. CrossGamble.VERSION)
+    -- payload: gold|leaderName|version|events
+    local eventsStr = CrossGamble.BuildEventPayload(CrossGamble.session.events)
+    SendParty(CrossGamble.MSG.INVITE,
+        gold .. "|" .. CrossGamble.PlayerName() .. "|" .. CrossGamble.VERSION .. "|" .. eventsStr)
 end
 
 function CrossGamble.SendStart()
@@ -49,6 +51,16 @@ end
 
 function CrossGamble.SendVersionMismatch(targetName, leaderVersion)
     SendParty(CrossGamble.MSG.VERSION_MISMATCH, targetName .. "|" .. leaderVersion)
+end
+
+function CrossGamble.SendEventTrigger(eventType, roundNum, loser, winner, debt)
+    local payload = eventType .. "|" .. roundNum .. "|" .. loser .. "|" .. winner .. "|" .. debt
+    SendParty(CrossGamble.MSG.EVENT_TRIGGER, payload)
+end
+
+function CrossGamble.SendEventResult(eventType, roundNum, result, rollValue)
+    local payload = eventType .. "|" .. roundNum .. "|" .. result .. "|" .. tostring(rollValue or "")
+    SendParty(CrossGamble.MSG.EVENT_RESULT, payload)
 end
 
 function CrossGamble.SendCancel(reason)
@@ -123,6 +135,12 @@ function CrossGamble.OnAddonMessage(prefix, message, channel, sender)
         if targetName and leaderVersion then
             CrossGamble.OnReceiveVersionMismatch(targetName, leaderVersion)
         end
+
+    elseif msgType == CrossGamble.MSG.EVENT_TRIGGER then
+        CrossGamble.OnReceiveEventTrigger(sender, payload)
+
+    elseif msgType == CrossGamble.MSG.EVENT_RESULT then
+        CrossGamble.OnReceiveEventResult(sender, payload)
 
     elseif msgType == CrossGamble.MSG.CANCEL and not isSelf then
         CrossGamble.OnReceiveCancel(sender, payload)
