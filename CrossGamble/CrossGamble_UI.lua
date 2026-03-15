@@ -292,39 +292,39 @@ function CrossGamble.UI_BuildPlayTab()
     pw.potLbl:SetPoint("LEFT", pw.roundHdr, "RIGHT", 16, 0)
     pw.potLbl:SetText("Max Roll: —")
 
-    -- ── Section 1: Session Standings ──
+    -- ?????? Section 1: Roll Status ??????
     MakeDivider(pw.roundPanel, -36)
 
+    local sHdr = pw.roundPanel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    sHdr:SetPoint("TOPLEFT", pw.roundPanel, "TOPLEFT", 10, -44)
+    sHdr:SetText(ColorText(CrossGamble.COLOR.BLUE, "Roll Status"))
+
+    pw.rollScroll, pw.rollContent = MakeScrollArea(pw.roundPanel, UI.MAIN_W - 22, 90)
+    pw.rollScroll:SetPoint("TOPLEFT", pw.roundPanel, "TOPLEFT", 6, -64)
+    pw.rollRows = {}
+
+    -- ?????? Section 2: Previous Rounds ??????
+    MakeDivider(pw.roundPanel, -164)
+
+    local prevHdr = pw.roundPanel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    prevHdr:SetPoint("TOPLEFT", pw.roundPanel, "TOPLEFT", 10, -172)
+    prevHdr:SetText(ColorText(CrossGamble.COLOR.BLUE, "Previous Rounds"))
+
+    pw.prevScroll, pw.prevContent = MakeScrollArea(pw.roundPanel, UI.MAIN_W - 22, 130)
+    pw.prevScroll:SetPoint("TOPLEFT", pw.roundPanel, "TOPLEFT", 6, -192)
+    pw.prevRows = {}
+
+    -- ?????? Section 3: Session Standings ??????
+    MakeDivider(pw.roundPanel, -332)
+
     pw.standHdr = pw.roundPanel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    pw.standHdr:SetPoint("TOPLEFT", pw.roundPanel, "TOPLEFT", 10, -44)
+    pw.standHdr:SetPoint("TOPLEFT", pw.roundPanel, "TOPLEFT", 10, -340)
     pw.standHdr:SetText(ColorText(CrossGamble.COLOR.BLUE, "Session Standings"))
 
     -- Scroll area: leave 6px left margin, 6px right margin; scrollbar sits inside right edge
     pw.standScroll, pw.standContent = MakeScrollArea(pw.roundPanel, UI.MAIN_W - 22, 80)
-    pw.standScroll:SetPoint("TOPLEFT", pw.roundPanel, "TOPLEFT", 6, -64)
+    pw.standScroll:SetPoint("TOPLEFT", pw.roundPanel, "TOPLEFT", 6, -360)
     pw.standRows = {}
-
-    -- ── Section 2: Previous Rounds ──
-    MakeDivider(pw.roundPanel, -154)
-
-    local prevHdr = pw.roundPanel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    prevHdr:SetPoint("TOPLEFT", pw.roundPanel, "TOPLEFT", 10, -162)
-    prevHdr:SetText(ColorText(CrossGamble.COLOR.BLUE, "Previous Rounds"))
-
-    pw.prevScroll, pw.prevContent = MakeScrollArea(pw.roundPanel, UI.MAIN_W - 22, 130)
-    pw.prevScroll:SetPoint("TOPLEFT", pw.roundPanel, "TOPLEFT", 6, -182)
-    pw.prevRows = {}
-
-    -- ── Section 3: Roll Status ──
-    MakeDivider(pw.roundPanel, -322)
-
-    local sHdr = pw.roundPanel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    sHdr:SetPoint("TOPLEFT", pw.roundPanel, "TOPLEFT", 10, -330)
-    sHdr:SetText(ColorText(CrossGamble.COLOR.BLUE, "Roll Status"))
-
-    pw.rollScroll, pw.rollContent = MakeScrollArea(pw.roundPanel, UI.MAIN_W - 22, 90)
-    pw.rollScroll:SetPoint("TOPLEFT", pw.roundPanel, "TOPLEFT", 6, -350)
-    pw.rollRows = {}
 
     -- ── Roll instruction (above bottom buttons) ──
     pw.instrLbl = pw.roundPanel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
@@ -474,23 +474,6 @@ function CrossGamble.UI_ShowBetweenRounds()
     CrossGamble.UI_UpdateVoteStatus()
 end
 
-function CrossGamble.UI_ShowPayoutConfirmation()
-    CrossGamble.UI_Build()
-    mainFrame:Show()
-    CrossGamble.UI_SelectTab(1)
-
-    pw.rollBtn:Hide()
-    pw.instrLbl:Hide()
-
-    pw.nextRoundBtn:Hide()
-    pw.endSessionBtn:Hide()
-    pw.voteHdr:Hide()
-    pw.voteStatusLbl:Show()
-
-    CrossGamble.UI_UpdatePayoutStatus()
-    CrossGamble.UI_UpdateStandings()
-end
-
 function CrossGamble.UI_UpdateVoteStatus()
     if not pw.voteStatusLbl then return end
     local s = CrossGamble.session
@@ -517,6 +500,23 @@ function CrossGamble.UI_UpdateVoteStatus()
                .. ColorText(CrossGamble.COLOR.RED, endCount .. " End")
                .. ColorText(CrossGamble.COLOR.GREY, "  (" .. (nextCount + endCount) .. "/" .. totalCount .. " voted)")
     pw.voteStatusLbl:SetText(vstr)
+end
+
+function CrossGamble.UI_ShowPayoutConfirmation()
+    CrossGamble.UI_Build()
+    mainFrame:Show()
+    CrossGamble.UI_SelectTab(1)
+
+    pw.rollBtn:Hide()
+    pw.instrLbl:Hide()
+
+    pw.nextRoundBtn:Hide()
+    pw.endSessionBtn:Hide()
+    pw.voteHdr:Hide()
+    pw.voteStatusLbl:Show()
+
+    CrossGamble.UI_UpdatePayoutStatus()
+    CrossGamble.UI_UpdateStandings()
 end
 
 function CrossGamble.UI_UpdatePayoutStatus()
@@ -605,8 +605,20 @@ function CrossGamble.UI_UpdatePreviousRounds()
     for ri = #s.roundHistory, 1, -1 do
         local hr = s.roundHistory[ri]
 
+        -- Round header
+        i = i + 1
+        local hdr = pw.prevRows[i]
+        if not hdr then
+            hdr = pw.prevContent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            hdr:SetWidth(UI.MAIN_W - 60)
+            pw.prevRows[i] = hdr
+        end
+        hdr:SetPoint("TOPLEFT", pw.prevContent, "TOPLEFT", 4, -y)
+        hdr:SetText(ColorText(CrossGamble.COLOR.BLUE, "Round " .. hr.round))
+        hdr:Show()
+        y = y + UI.ROW_H
+
         -- Per-player roll lines
-        -- Collect sorted: winner first, then loser, then others
         local ordered = {}
         for name, val in pairs(hr.rolls) do
             table.insert(ordered, { name = name, val = val })
@@ -621,23 +633,20 @@ function CrossGamble.UI_UpdatePreviousRounds()
                 r:SetWidth(UI.MAIN_W - 60)
                 pw.prevRows[i] = r
             end
-            r:SetPoint("TOPLEFT", pw.prevContent, "TOPLEFT", 4, -y)
+            r:SetPoint("TOPLEFT", pw.prevContent, "TOPLEFT", 10, -y)
 
             local nameStr = CrossGamble.ShortName(entry.name)
             local valStr  = tostring(entry.val)
-            local mark = ""
+            local color
             if entry.name == hr.winner then
-                mark = ColorText(CrossGamble.COLOR.GREEN, " [HIGH]")
-                nameStr = ColorText(CrossGamble.COLOR.GREEN, nameStr)
-                valStr  = ColorText(CrossGamble.COLOR.GREEN, valStr)
+                color = CrossGamble.COLOR.GREEN
             elseif entry.name == hr.loser then
-                mark = ColorText(CrossGamble.COLOR.RED, " [LOW]")
-                nameStr = ColorText(CrossGamble.COLOR.RED, nameStr)
-                valStr  = ColorText(CrossGamble.COLOR.RED, valStr)
+                color = CrossGamble.COLOR.RED
+            else
+                color = CrossGamble.COLOR.GOLD
             end
 
-            local roundTag = ColorText(CrossGamble.COLOR.GREY, "R" .. hr.round .. "  ")
-            r:SetText(roundTag .. nameStr .. "  " .. valStr .. mark)
+            r:SetText(ColorText(color, nameStr .. " rolled " .. valStr))
             r:Show()
             y = y + UI.ROW_H
         end
@@ -650,16 +659,15 @@ function CrossGamble.UI_UpdatePreviousRounds()
             dr:SetWidth(UI.MAIN_W - 60)
             pw.prevRows[i] = dr
         end
-        dr:SetPoint("TOPLEFT", pw.prevContent, "TOPLEFT", 4, -y)
+        dr:SetPoint("TOPLEFT", pw.prevContent, "TOPLEFT", 10, -y)
         if hr.debt > 0 then
             dr:SetText(
-                ColorText(CrossGamble.COLOR.GREY, "   ↳ ")
-                .. ColorText(CrossGamble.COLOR.RED,   CrossGamble.ShortName(hr.loser))
+                ColorText(CrossGamble.COLOR.RED,   CrossGamble.ShortName(hr.loser))
                 .. " owes "
                 .. ColorText(CrossGamble.COLOR.GREEN, CrossGamble.ShortName(hr.winner))
                 .. "  " .. ColorText(CrossGamble.COLOR.GOLD, hr.debt .. "g"))
         else
-            dr:SetText(ColorText(CrossGamble.COLOR.GREY, "   ↳ Tie - no debt"))
+            dr:SetText(ColorText(CrossGamble.COLOR.GREY, "Tie - no debt"))
         end
         dr:Show()
         y = y + UI.ROW_H + 4
@@ -703,13 +711,7 @@ function CrossGamble.UI_UpdateStandings()
             pw.standHdr:SetText(ColorText(CrossGamble.COLOR.BLUE, "PAYOUT CONFIRMATION"))
         end
 
-        local targets = CrossGamble.GetPayoutTargets()
-        local list = {}
-        for name, amount in pairs(targets) do
-            table.insert(list, { name = name, amount = amount })
-        end
-        table.sort(list, function(a, b) return a.amount > b.amount end)
-
+        local list = CrossGamble.GetNetDebtList()
         if #list == 0 then
             local r = GetOrCreateRow(1)
             r:SetPoint("TOPLEFT", pw.standContent, "TOPLEFT", 4, 0)
@@ -726,18 +728,19 @@ function CrossGamble.UI_UpdateStandings()
             local r = GetOrCreateRow(idx)
             r:SetPoint("TOPLEFT", pw.standContent, "TOPLEFT", 4, -y)
 
-            local confirmed = s.payout.confirmations[entry.name]
+            local confirmed = s.payout.confirmations[entry.creditor]
             local status = confirmed
                 and ColorText(CrossGamble.COLOR.GREEN, " confirmed")
                 or  ColorText(CrossGamble.COLOR.GREY, " waiting")
 
             r.text:SetText(
-                ColorText(CrossGamble.COLOR.GREEN, CrossGamble.ShortName(entry.name))
-                .. " receives "
-                .. ColorText(CrossGamble.COLOR.GOLD, entry.amount .. "g")
+                ColorText(CrossGamble.COLOR.RED,   CrossGamble.ShortName(entry.debtor))
+                .. " owes "
+                .. ColorText(CrossGamble.COLOR.GREEN, CrossGamble.ShortName(entry.creditor))
+                .. "  " .. ColorText(CrossGamble.COLOR.GOLD, entry.amount .. "g")
                 .. status)
 
-            if entry.name == me then
+            if entry.creditor == me then
                 r.check:Show()
                 r.check:SetChecked(confirmed or false)
                 r.check:SetEnabled(not confirmed)
