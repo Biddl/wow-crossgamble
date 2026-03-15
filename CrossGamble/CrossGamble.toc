@@ -1,0 +1,14 @@
+## Interface: 120001
+## Title: CrossGamble
+## Notes: Party gold gambling - roll for gold across rounds
+## Author: CrossGamble
+## Version: 1.0.0
+## DefaultState: Enabled
+## SavedVariables: CrossGambleDB
+
+CrossGamble_Constants.lua
+CrossGamble_State.lua
+CrossGamble_Comm.lua
+CrossGamble_UI.lua
+CrossGamble_Logic.lua
+CrossGamble_Core.lua

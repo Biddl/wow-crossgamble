@@ -1,0 +1,394 @@
+-- CrossGamble_Logic.lua
+
+-- ───────────────────────────────────────────────
+-- Utility
+-- ───────────────────────────────────────────────
+
+function CrossGamble.PlayerName()
+    local name, realm = UnitName("player")
+    realm = realm and realm ~= "" and realm or GetRealmName()
+    return name .. "-" .. realm
+end
+
+function CrossGamble.NormaliseName(nameRealm)
+    if not nameRealm then return "" end
+    if nameRealm:find("-") then return nameRealm end
+    return nameRealm .. "-" .. GetRealmName()
+end
+
+function CrossGamble.ShortName(nameRealm)
+    if not nameRealm then return "?" end
+    return nameRealm:match("^([^-]+)") or nameRealm
+end
+
+-- ───────────────────────────────────────────────
+-- Session start
+-- ───────────────────────────────────────────────
+
+function CrossGamble.LeaderStartSession(gold)
+    local s = CrossGamble.session
+    CrossGamble.ResetSession()
+    s.state        = CrossGamble.STATE.WAITING
+    s.isLeader     = true
+    s.leaderName   = CrossGamble.PlayerName()
+    s.goldPerRound = gold
+
+    CrossGamble.AddParticipant(CrossGamble.PlayerName())
+    s.participants[CrossGamble.PlayerName()].accepted = true
+
+    CrossGamble.SendInvite(gold)
+    CrossGamble.SendAccept()  -- so members see leader in list
+    CrossGamble.UI_ShowWaitingScreen()
+end
+
+-- ───────────────────────────────────────────────
+-- Leader: kick off first round
+-- ───────────────────────────────────────────────
+
+function CrossGamble.LeaderInitiateRounds()
+    local s = CrossGamble.session
+    if s.state ~= CrossGamble.STATE.WAITING then return end
+
+    local count = 0
+    for _, p in pairs(s.participants) do
+        if p.accepted then count = count + 1 end
+    end
+    if count < 2 then
+        CrossGamble.UI_ShowMessage("Need at least 2 players (including you) to start.")
+        return
+    end
+
+    s.state = CrossGamble.STATE.ACTIVE
+    CrossGamble.SendStart()
+    CrossGamble.StartRound(1)
+end
+
+-- ───────────────────────────────────────────────
+-- Round management
+-- ───────────────────────────────────────────────
+
+function CrossGamble.StartRound(roundNum)
+    local s = CrossGamble.session
+    s.state        = CrossGamble.STATE.ACTIVE
+    s.currentRound = roundNum
+    s.votes        = {}
+
+    for _, p in pairs(s.participants) do
+        if p.accepted then
+            p.rolled    = false
+            p.rollValue = nil
+        end
+    end
+
+    CrossGamble.SendNextRound(roundNum)
+    CrossGamble.UI_ShowRoundScreen(roundNum)
+end
+
+function CrossGamble.AllRolled()
+    for _, p in pairs(CrossGamble.session.participants) do
+        if p.accepted and not p.rolled then return false end
+    end
+    return true
+end
+
+function CrossGamble.ResolveRound()
+    local s = CrossGamble.session
+
+    local highest, lowest = nil, nil
+    local highVal, lowVal = -1, math.huge
+
+    for name, p in pairs(s.participants) do
+        if p.accepted then
+            if p.rollValue > highVal then highVal = p.rollValue; highest = name end
+            if p.rollValue < lowVal  then lowVal  = p.rollValue; lowest  = name end
+        end
+    end
+
+    local debt = highVal - lowVal
+
+    local rollParts = {}
+    for name, p in pairs(s.participants) do
+        if p.accepted then
+            table.insert(rollParts, name .. ":" .. p.rollValue)
+        end
+    end
+    local rollsStr = table.concat(rollParts, ",")
+
+    -- Broadcast result; everyone (incl. leader) applies via OnReceiveRoundResult
+    CrossGamble.SendRoundResult(s.currentRound, lowest, highest, debt, rollsStr)
+end
+
+function CrossGamble.ApplyRoundResult(roundNum, loser, winner, debt, rollsStr)
+    local s = CrossGamble.session
+
+    local rolls = {}
+    if rollsStr and rollsStr ~= "" then
+        for entry in rollsStr:gmatch("[^,]+") do
+            local name, val = entry:match("^(.+):(%d+)$")
+            if name and val then rolls[name] = tonumber(val) end
+        end
+    end
+
+    table.insert(s.roundHistory, {
+        round  = roundNum,
+        rolls  = rolls,
+        winner = winner,
+        loser  = loser,
+        debt   = debt,
+    })
+
+    if debt > 0 then CrossGamble.AddDebt(loser, winner, debt) end
+
+    -- Enter between-rounds phase — rolls locked, vote buttons appear
+    s.state = CrossGamble.STATE.BETWEEN_ROUNDS
+    s.votes = {}
+
+    CrossGamble.UI_ShowLastRoundResult(s.roundHistory[#s.roundHistory])
+    CrossGamble.UI_UpdateDebtSummary()
+    CrossGamble.UI_ShowBetweenRounds()
+end
+
+-- ───────────────────────────────────────────────
+-- Vote logic (any player can cast NEXT or END)
+-- ───────────────────────────────────────────────
+
+-- Called locally when this player clicks a vote button
+function CrossGamble.CastVote(voteType)
+    local s = CrossGamble.session
+    if s.state ~= CrossGamble.STATE.BETWEEN_ROUNDS then return end
+    -- Don't double-vote
+    if s.votes[CrossGamble.PlayerName()] then return end
+    CrossGamble.SendVote(voteType)
+end
+
+-- Called on ALL clients when any VOTE message arrives
+function CrossGamble.OnReceiveVote(playerName, voteType)
+    local s = CrossGamble.session
+    if s.state ~= CrossGamble.STATE.BETWEEN_ROUNDS then return end
+
+    s.votes[playerName] = voteType
+    CrossGamble.UI_UpdateVoteStatus()
+
+    -- If ANY player voted END → move to payout confirmation
+    if voteType == "END" then
+        -- Only leader actually fires the payout start broadcast to avoid duplicates
+        if s.isLeader then
+            CrossGamble.StartPayoutConfirmation()
+        end
+        return
+    end
+
+    -- Check if ALL accepted participants have voted NEXT
+    if s.isLeader then
+        for name, p in pairs(s.participants) do
+            if p.accepted then
+                local v = s.votes[name]
+                if not v or v ~= "NEXT" then return end  -- still waiting
+            end
+        end
+        -- Everyone voted NEXT → start the next round
+        CrossGamble.StartRound(s.currentRound + 1)
+    end
+end
+
+-- ───────────────────────────────────────────────
+-- Roll detection
+-- ───────────────────────────────────────────────
+
+function CrossGamble.OnChatMessage(msg)
+    local s = CrossGamble.session
+    if s.state ~= CrossGamble.STATE.ACTIVE then return end
+
+    local rollerShort, value = msg:match("^(.+) rolls (%d+) %(1%-%d+%)%.?$")
+    if not rollerShort or not value then return end
+
+    value = tonumber(value)
+    rollerShort = rollerShort:gsub("^%s+", ""):gsub("%s+$", "")
+
+    for name, pData in pairs(s.participants) do
+        if pData.accepted and CrossGamble.ShortName(name) == rollerShort then
+            if not pData.rolled and name == CrossGamble.PlayerName() then
+                CrossGamble.SendRollResult(value)
+            end
+            break
+        end
+    end
+end
+
+-- ───────────────────────────────────────────────
+-- Incoming message handlers
+-- ───────────────────────────────────────────────
+
+function CrossGamble.OnReceiveInvite(sender, payload)
+    if sender == CrossGamble.PlayerName() then return end
+    if CrossGamble.session.state ~= CrossGamble.STATE.IDLE then return end
+
+    local gold, leaderName = payload:match("^(%d+)|(.+)$")
+    if not gold then return end
+
+    local s = CrossGamble.session
+    s.state        = CrossGamble.STATE.WAITING
+    s.isLeader     = false
+    s.leaderName   = leaderName
+    s.goldPerRound = tonumber(gold)
+
+    CrossGamble.AddParticipant(CrossGamble.PlayerName())
+    CrossGamble.UI_ShowInvitePopup(leaderName, tonumber(gold))
+end
+
+function CrossGamble.OnReceiveAccept(senderName)
+    local s = CrossGamble.session
+    if s.state ~= CrossGamble.STATE.WAITING then return end
+    CrossGamble.AddParticipant(senderName)
+    s.participants[senderName].accepted = true
+    CrossGamble.UI_UpdateWaitingList()
+end
+
+function CrossGamble.OnReceiveDecline(senderName)
+    CrossGamble.UI_ShowMessage(CrossGamble.ShortName(senderName) .. " declined the invitation.")
+end
+
+function CrossGamble.OnReceiveStart(sender, payload)
+    local s = CrossGamble.session
+    s.state = CrossGamble.STATE.ACTIVE
+    s.participants = {}
+    for name in payload:gmatch("[^,]+") do
+        CrossGamble.AddParticipant(name)
+        s.participants[name].accepted = true
+    end
+end
+
+function CrossGamble.OnReceiveNextRound(sender, payload)
+    if sender == CrossGamble.PlayerName() then return end
+    local roundNum = tonumber(payload)
+    CrossGamble.session.currentRound = roundNum
+    CrossGamble.session.state        = CrossGamble.STATE.ACTIVE
+    CrossGamble.session.votes        = {}
+
+    for _, p in pairs(CrossGamble.session.participants) do
+        p.rolled    = false
+        p.rollValue = nil
+    end
+    CrossGamble.UI_ShowRoundScreen(roundNum)
+end
+
+function CrossGamble.OnReceiveRoundResult(sender, payload)
+    local roundNum, loser, winner, debt, rollsStr =
+        payload:match("^(%d+)|([^|]+)|([^|]+)|(%d+)|(.*)$")
+    if not roundNum then return end
+    CrossGamble.ApplyRoundResult(tonumber(roundNum), loser, winner, tonumber(debt), rollsStr)
+end
+
+function CrossGamble.OnReceiveRollResult(payload)
+    local name, value = payload:match("^(.+)|(%d+)$")
+    if not name or not value then return end
+    value = tonumber(value)
+
+    local s = CrossGamble.session
+    local p = s.participants[name]
+    if not p or not p.accepted or p.rolled then return end
+
+    p.rolled    = true
+    p.rollValue = value
+    CrossGamble.UI_UpdateRollStatus()
+
+    if s.isLeader and CrossGamble.AllRolled() then
+        CrossGamble.ResolveRound()
+    end
+end
+
+function CrossGamble.OnReceiveSessionEnd(sender)
+    -- Archive before resetting (needs session data intact)
+    CrossGamble.session.state = CrossGamble.STATE.FINISHED
+    CrossGamble.ArchiveSession()
+    -- Now reset to IDLE so Play tab shows the setup panel cleanly
+    CrossGamble.ResetSession()
+    CrossGamble.UI_ShowSessionEnd()
+end
+
+function CrossGamble.OnReceiveCancel(sender, reason)
+    CrossGamble.ResetSession()
+    CrossGamble.UI_ShowMessage("Session cancelled" .. (reason ~= "" and ": " .. reason or "."))
+    CrossGamble.UI_RefreshMain()
+end
+
+-- â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+-- Payout confirmation
+-- â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+function CrossGamble.GetPayoutTargets()
+    local targets = {}
+    local list = CrossGamble.GetNetDebtList()
+    for _, entry in ipairs(list) do
+        targets[entry.creditor] = (targets[entry.creditor] or 0) + entry.amount
+    end
+    return targets
+end
+
+function CrossGamble.AllPayoutConfirmed()
+    local s = CrossGamble.session
+    local targets = CrossGamble.GetPayoutTargets()
+    for creditor, _ in pairs(targets) do
+        if not s.payout.confirmations[creditor] then
+            return false
+        end
+    end
+    return true
+end
+
+function CrossGamble.StartPayoutConfirmation()
+    local targets = CrossGamble.GetPayoutTargets()
+    local hasTargets = false
+    for _ in pairs(targets) do
+        hasTargets = true
+        break
+    end
+    if not hasTargets then
+        CrossGamble.SendSessionEnd()
+        return
+    end
+    CrossGamble.SendPayoutStart()
+end
+
+function CrossGamble.OnReceivePayoutStart(sender)
+    local s = CrossGamble.session
+    s.state = CrossGamble.STATE.PAYOUT_CONFIRM
+    s.payout.confirmations = {}
+    s.votes = {}
+
+    local targets = CrossGamble.GetPayoutTargets()
+    local hasTargets = false
+    for _ in pairs(targets) do
+        hasTargets = true
+        break
+    end
+    if not hasTargets then
+        if s.isLeader then CrossGamble.SendSessionEnd() end
+        return
+    end
+
+    CrossGamble.UI_ShowPayoutConfirmation()
+end
+
+function CrossGamble.ConfirmPayout()
+    local s = CrossGamble.session
+    if s.state ~= CrossGamble.STATE.PAYOUT_CONFIRM then return end
+    local me = CrossGamble.PlayerName()
+    local targets = CrossGamble.GetPayoutTargets()
+    if not targets[me] then return end
+    if s.payout.confirmations[me] then return end
+    CrossGamble.SendPayoutConfirm()
+end
+
+function CrossGamble.OnReceivePayoutConfirm(playerName)
+    local s = CrossGamble.session
+    if s.state ~= CrossGamble.STATE.PAYOUT_CONFIRM then return end
+    local targets = CrossGamble.GetPayoutTargets()
+    if not targets[playerName] then return end
+    s.payout.confirmations[playerName] = true
+    CrossGamble.UI_UpdateStandings()
+    CrossGamble.UI_UpdatePayoutStatus()
+    if s.isLeader and CrossGamble.AllPayoutConfirmed() then
+        CrossGamble.SendSessionEnd()
+    end
+end
