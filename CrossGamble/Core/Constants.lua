@@ -5,7 +5,7 @@ CrossGamble = CrossGamble or {}
 
 -- Addon metadata
 CrossGamble.NAME         = "CrossGamble"
-CrossGamble.VERSION      = "0.2.0"
+CrossGamble.VERSION      = "0.3.0"
 CrossGamble.PREFIX       = "CG12"   -- addon comm channel prefix (max 16 chars)
 
 -- Session states
