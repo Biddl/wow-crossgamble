@@ -6,9 +6,9 @@
 ## DefaultState: Enabled
 ## SavedVariables: CrossGambleDB
 
-CrossGamble_Constants.lua
-CrossGamble_State.lua
-CrossGamble_Comm.lua
-CrossGamble_UI.lua
-CrossGamble_Logic.lua
-CrossGamble_Core.lua
+Core\Constants.lua
+Core\State.lua
+Comm\Comm.lua
+UI\UI.lua
+Logic\Logic.lua
+Core\Core.lua

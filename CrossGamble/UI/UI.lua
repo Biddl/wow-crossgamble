@@ -2,6 +2,7 @@
 -- Tabs: Play | Sessions | Balance
 
 local UI = CrossGamble.UI
+local doublePopup
 
 -- ───────────────────────────────────────────────
 -- Helpers
@@ -381,6 +382,20 @@ function CrossGamble.UI_BuildPlayTab()
     pw.voteStatusLbl:SetText("")
     pw.voteStatusLbl:Hide()
 
+    pw.eventToggleBtn = MakeButton(pw.roundPanel, 220, 26, "Resolving event... (show)", function()
+        local s = CrossGamble.session
+        if doublePopup and doublePopup:IsShown() then
+            doublePopup:Hide()
+            if s.event then s.event.uiHidden = true end
+        else
+            if s.event then s.event.uiHidden = false end
+            CrossGamble.UI_ShowDoubleOrNothingPopup()
+        end
+        CrossGamble.UI_UpdateVoteStatus()
+    end)
+    pw.eventToggleBtn:SetPoint("BOTTOM", pw.roundPanel, "BOTTOM", 0, 52)
+    pw.eventToggleBtn:Hide()
+
     pw.nextRoundBtn = MakeButton(pw.roundPanel, 190, 36, "Next Round", function()
         CrossGamble.CastVote("NEXT")
     end)
@@ -400,6 +415,7 @@ function CrossGamble.UI_BuildPlayTab()
     pw.nextRoundBtn:Hide()
     pw.endSessionBtn:Hide()
     pw.voteHdr:Hide()
+    pw.eventToggleBtn:Hide()
 end
 
 -- ── Play tab update functions ──────────────────
@@ -469,8 +485,6 @@ function CrossGamble.UI_UpdateSetupTab()
     pw.partContent:SetHeight(math.max(y, 10))
 end
 
-local doublePopup
-
 function CrossGamble.UI_ShowDoubleOrNothingPopup()
     local s = CrossGamble.session
     if not s.event or s.event.type ~= "DOUBLE" then
@@ -488,6 +502,13 @@ function CrossGamble.UI_ShowDoubleOrNothingPopup()
         doublePopup:RegisterForDrag("LeftButton")
         doublePopup:SetScript("OnDragStart", doublePopup.StartMoving)
         doublePopup:SetScript("OnDragStop",  doublePopup.StopMovingOrSizing)
+        doublePopup:SetScript("OnHide", function()
+            local s = CrossGamble.session
+            if s.event and (s.event.pending or s.event.waiting) then
+                s.event.uiHidden = true
+                CrossGamble.UI_UpdateVoteStatus()
+            end
+        end)
         doublePopup:SetClampedToScreen(true)
         doublePopup:SetFrameStrata("TOOLTIP")
         if doublePopup.TitleText then
@@ -513,7 +534,7 @@ function CrossGamble.UI_ShowDoubleOrNothingPopup()
         doublePopup.animTex = doublePopup:CreateTexture(nil, "ARTWORK")
         doublePopup.animTex:SetPoint("TOP", doublePopup, "TOP", 0, -86)
         doublePopup.animTex:SetSize(160, 160)
-        doublePopup.animTex:SetTexture("Interface\\AddOns\\CrossGamble\\doubleornothing_atlas.tga")
+        doublePopup.animTex:SetTexture("Interface\\AddOns\\CrossGamble\\Assets\\doubleornothing_atlas.tga")
         doublePopup.animTex:Hide()
 
         doublePopup.animFrame = 0
@@ -601,6 +622,8 @@ function CrossGamble.UI_ShowDoubleOrNothingPopup()
         end
     end
 
+    s.event.uiHidden = false
+    s.event.uiInit = true
     doublePopup:Show()
 end
 
@@ -700,13 +723,13 @@ function CrossGamble.UI_ShowBetweenRounds()
     pw.voteHdr:Hide()    -- shares BOTTOM anchor with instrLbl; tally label serves as the caption
     pw.voteStatusLbl:Show()
     pw.voteStatusLbl:SetText(ColorText(CrossGamble.COLOR.GREY, "Waiting for votes..."))
+    if pw.eventToggleBtn then pw.eventToggleBtn:Hide() end
 
     local myVote = s.votes[CrossGamble.PlayerName()]
     pw.nextRoundBtn:SetEnabled(not myVote)
     pw.endSessionBtn:SetEnabled(not myVote)
 
     CrossGamble.UI_UpdateVoteStatus()
-    CrossGamble.UI_ShowDoubleOrNothingPopup()
 end
 
 function CrossGamble.UI_UpdateVoteStatus()
@@ -717,10 +740,21 @@ function CrossGamble.UI_UpdateVoteStatus()
     if s.event and (s.event.pending or s.event.waiting) then
         pw.nextRoundBtn:SetEnabled(false)
         pw.endSessionBtn:SetEnabled(false)
-        pw.voteStatusLbl:SetText(ColorText(CrossGamble.COLOR.ORANGE, "Resolving event..."))
-        CrossGamble.UI_ShowDoubleOrNothingPopup()
+        if pw.voteStatusLbl then pw.voteStatusLbl:Hide() end
+        if pw.eventToggleBtn then
+            local label = (doublePopup and doublePopup:IsShown())
+                and "Resolving event... (hide)"
+                or  "Resolving event... (show)"
+            pw.eventToggleBtn:SetText(label)
+            pw.eventToggleBtn:Show()
+        end
+        if not s.event.uiHidden and not s.event.uiInit then
+            CrossGamble.UI_ShowDoubleOrNothingPopup()
+        end
         return
     end
+    if pw.eventToggleBtn then pw.eventToggleBtn:Hide() end
+    if pw.voteStatusLbl then pw.voteStatusLbl:Show() end
 
     -- Disable own buttons if voted
     local myVote = s.votes[CrossGamble.PlayerName()]
@@ -757,6 +791,7 @@ function CrossGamble.UI_ShowPayoutConfirmation()
     pw.endSessionBtn:Hide()
     pw.voteHdr:Hide()
     pw.voteStatusLbl:Show()
+    if pw.eventToggleBtn then pw.eventToggleBtn:Hide() end
 
     CrossGamble.UI_UpdatePayoutStatus()
     CrossGamble.UI_UpdateStandings()

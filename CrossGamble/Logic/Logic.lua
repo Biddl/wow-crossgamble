@@ -288,12 +288,12 @@ function CrossGamble.ProcessDeathrollRoll(name, value)
                 if pData.accepted and loserName ~= winner then
                     CrossGamble.AddDebt(loserName, winner, s.goldPerRound)
                     if loserName == CrossGamble.PlayerName() then
-                        PlaySoundFile("Interface\\AddOns\\CrossGamble\\faah.mp3", "Master")
+                        PlaySoundFile("Interface\\AddOns\\CrossGamble\\Assets\\faah.mp3", "Master")
                     end
                 end
             end
             if winner == CrossGamble.PlayerName() then
-                PlaySoundFile("Interface\\AddOns\\CrossGamble\\chaching.mp3", "Master")
+                PlaySoundFile("Interface\\AddOns\\CrossGamble\\Assets\\chaching.mp3", "Master")
             end
             s.state = CrossGamble.STATE.BETWEEN_ROUNDS
             s.deathroll.phase = "DONE"
@@ -552,9 +552,9 @@ end
 function CrossGamble.PlayWinLossSounds(info)
     if not info or not info.debt or info.debt <= 0 then return end
     if info.loser == CrossGamble.PlayerName() then
-        PlaySoundFile("Interface\\AddOns\\CrossGamble\\faah.mp3", "Master")
+        PlaySoundFile("Interface\\AddOns\\CrossGamble\\Assets\\faah.mp3", "Master")
     elseif info.winner == CrossGamble.PlayerName() then
-        PlaySoundFile("Interface\\AddOns\\CrossGamble\\chaching.mp3", "Master")
+        PlaySoundFile("Interface\\AddOns\\CrossGamble\\Assets\\chaching.mp3", "Master")
     end
 end
 
