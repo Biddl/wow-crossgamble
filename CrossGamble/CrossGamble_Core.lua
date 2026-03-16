@@ -9,75 +9,39 @@ local eventFrame = CreateFrame("Frame", "CrossGambleEventFrame", UIParent)
 
 local minimapBtn
 
-local function CreateMinimapButton()
-    if minimapBtn then return end
+function CrossGamble:InitMinimap()
+    local LDB = LibStub("LibDataBroker-1.1")
+    local LDBIcon = LibStub("LibDBIcon-1.0")
 
-    minimapBtn = CreateFrame("Button", "CrossGambleMinimapButton", Minimap)
-    minimapBtn:SetSize(32, 32)
-    minimapBtn:SetFrameStrata("MEDIUM")
-    minimapBtn:SetFrameLevel(8)
+    -- Create the LDB object
+    local minimapLDB = LDB:NewDataObject("CrossGambleIcon", {
+        type = "data source",
+        text = "CrossGamble",
+        icon = "Interface\\Icons\\INV_Misc_Coin_01",  -- your icon
+        OnClick = function(_, button)
+            if button == "LeftButton" then
+                CrossGamble.UI_Toggle()
+            end
+        end,
+        OnTooltipShow = function(tooltip)
+            tooltip:AddLine("CrossGamble")
+            tooltip:AddLine("Click to open the gambling panel")
+        end,
+    })
 
-    -- Circular backdrop
-    local bg = minimapBtn:CreateTexture(nil, "BACKGROUND")
-    bg:SetSize(32, 32)
-    bg:SetAllPoints()
-    bg:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+    -- Register with LibDBIcon using saved variables table
+    LDBIcon:Register("CrossGambleIcon", minimapLDB, CrossGambleDB.minimap or {})
 
-    -- Icon
-    local icon = minimapBtn:CreateTexture(nil, "ARTWORK")
-    icon:SetSize(20, 20)
-    icon:SetPoint("CENTER", 0, 0)
-    -- Use a coin/gold bag icon available in base WoW
-    icon:SetTexture("Interface\\Icons\\INV_Misc_Coin_01")
-    minimapBtn.icon = icon
-
-    -- Highlight
-    local hi = minimapBtn:CreateTexture(nil, "HIGHLIGHT")
-    hi:SetSize(32, 32)
-    hi:SetAllPoints()
-    hi:SetTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
-    hi:SetBlendMode("ADD")
-
-    -- Tooltip
-    minimapBtn:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-        GameTooltip:AddLine("CrossGamble", 1, 0.84, 0)
-        GameTooltip:AddLine("Click to open the gambling panel", 1, 1, 1)
-        GameTooltip:Show()
-    end)
-    minimapBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
-
-    minimapBtn:SetScript("OnClick", function(self, btn)
-        if btn == "LeftButton" then
-            CrossGamble.UI_Toggle()
+    -- Optional: hide/show toggle function
+    function CrossGamble:ToggleMinimap()
+        if CrossGambleDB.minimap.hide then
+            LDBIcon:Show("CrossGambleIcon")
+            CrossGambleDB.minimap.hide = false
+        else
+            LDBIcon:Hide("CrossGambleIcon")
+            CrossGambleDB.minimap.hide = true
         end
-    end)
-
-    -- Position on minimap edge
-    local angle = math.rad(220)
-    local radius = 80
-    minimapBtn:SetPoint("CENTER", Minimap, "CENTER",
-        radius * math.cos(angle),
-        radius * math.sin(angle))
-
-    -- Allow dragging around the minimap
-    minimapBtn:RegisterForDrag("LeftButton")
-    minimapBtn:SetScript("OnDragStart", function(self)
-        self:SetScript("OnUpdate", function(self)
-            local mx, my = Minimap:GetCenter()
-            local cx, cy = GetCursorPosition()
-            local scale  = UIParent:GetEffectiveScale()
-            cx, cy = cx / scale, cy / scale
-            local dx, dy = cx - mx, cy - my
-            local a = math.atan2(dy, dx)
-            self:SetPoint("CENTER", Minimap, "CENTER",
-                radius * math.cos(a),
-                radius * math.sin(a))
-        end)
-    end)
-    minimapBtn:SetScript("OnDragStop", function(self)
-        self:SetScript("OnUpdate", nil)
-    end)
+    end
 end
 
 -- ───────────────────────────────────────────────
@@ -119,7 +83,7 @@ end)
 
 function CrossGamble.OnLoad()
     CrossGamble.RegisterComm()
-    CreateMinimapButton()
+    CrossGamble:InitMinimap()
 
     -- Initialise SavedVariables
     CrossGambleDB = CrossGambleDB or {}
